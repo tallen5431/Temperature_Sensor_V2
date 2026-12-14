@@ -53,8 +53,9 @@ HOW IT WORKS
    Add the equipment make/model and old part number if you have them.
 2. I reply with a fixed price and a ship date — usually within one business day.
    Quotes are free.
-3. You approve, I model and print it. If the first fit isn't right, I revise and
-   reprint.
+3. You approve, I model and print it. If it doesn't fit, I revise and reprint it
+   free. Parts with critical mounting points get a test fit first; skip it, and a
+   reprint caused by your own measurements is charged at material and print time.
 
 MATERIALS: durable PLA, PETG, or carbon-fiber PETG depending on heat/strength needs.
 TURNAROUND: most parts ship 3–7 business days after you approve the quote.

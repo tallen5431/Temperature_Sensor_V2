@@ -64,16 +64,20 @@ Dashboard, and the site's webhook emails you when each invoice is paid.
 1. **Deposit:** 50% when you approve; non-refundable once design work starts.
    Jobs under $75 are paid in full on approval.
 2. **Revisions:** two rounds of model changes are included. More are quoted first.
-3. **Fit:** the site promises that if a part doesn't fit, it is revised and
-   reprinted. That covers errors in the model. If a reprint is needed because a
-   supplied measurement was wrong, the reprint is charged at material and print
-   time, quoted first.
+3. **Fit:** if the part doesn't fit, I revise the model and reprint it free.
+   Parts with critical mounting points get a test fit first. If you skip the test
+   fit, a reprint caused by measurements you supplied is charged at material and
+   print time, quoted first.
 4. **Use:** parts are not rated for structural, load-bearing, pressure-holding or
    food-contact use unless the quote says so in writing.
 5. **Files:** you get the part. The CAD/STEP file is available for an added fee.
 6. **Shipping:** the balance is due before the finished part ships. Tracking is
    emailed when the label is printed.
 
-Point 3 narrows the site's public promise ("If it doesn't fit, I revise the model
-and reprint it"). Either keep it, or change the site to match it; don't leave the
-two disagreeing.
+Point 3 is the same promise the replacement-parts page makes (step 3 and its
+"What if the part doesn't fit?" FAQ). Change them together.
+
+**Which jobs get a test fit:** anything that mounts to holes, clips or brackets
+whose positions came from the customer's measurements (the running board end cap
+is the model case). Skip it for simple parts (clips, knobs, spacers): mailing a
+test piece costs more than reprinting the part, so those are reprinted free.

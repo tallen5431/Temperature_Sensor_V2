@@ -26,8 +26,8 @@ bezels. Send a photo of the broken original and I'll reply with a fixed price an
 a ship date, usually within one business day.
 
 Simple parts (clips, knobs, spacers) start at $29; most run $75–250. Approved
-parts ship in 3–5 business days, and if the first one doesn't fit I revise and
-reprint at no charge.
+parts ship in 3–5 business days, and if one doesn't fit I revise and reprint it
+at no charge. Parts with critical mounting points get a test fit first.
 
 Your first simple part is on me — no cost, no obligation — so you can judge the
 quality before you commit.
