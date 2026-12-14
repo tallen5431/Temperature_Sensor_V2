@@ -132,3 +132,36 @@ export function fitsMetadata(record) {
     return null;
   }
 }
+
+// Send one email through Resend. Returns true when it was accepted.
+//
+// quote.js has its own sender (it attaches photos); this one is for the plain
+// notifications the store sends you. The from address must be on a domain
+// verified in Resend — an unverified one is rejected, and Resend's own
+// onboarding@resend.dev test sender is the kind that lands in spam (a quote
+// request sent from it once went unanswered for five weeks; site/README.md).
+export async function sendEmail(env, { to, subject, html, replyTo }) {
+  if (!env.RESEND_API_KEY || !to) return false;
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { authorization: "Bearer " + env.RESEND_API_KEY,
+                 "content-type": "application/json" },
+      body: JSON.stringify({
+        from: env.ORDER_FROM || env.QUOTE_FROM || "Datum Labs <thomas.allen@datumlaboratories.com>",
+        to: [to], subject: subject, html: html,
+        ...(replyTo ? { reply_to: replyTo } : {}),
+      }),
+    });
+    if (!res.ok) console.error("email send failed", res.status, await res.text());
+    return res.ok;
+  } catch (e) {
+    console.error("email send threw", e);
+    return false;
+  }
+}
+
+export function escapeHtml(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}

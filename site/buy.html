@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌡️</text></svg>">
+<title>Buy the Setpoint DIY Kit — Datum Labs</title>
+<meta name="description" content="Order the Setpoint DIY kit: a local-first Wi-Fi temperature monitor you solder and flash yourself. $39, tracked US shipping, secure checkout by Stripe.">
+<link rel="canonical" href="https://datumlaboratories.com/buy">
+<!--
+  Every "buy" button on the site links here. The price on this page is printed
+  from functions/api/_catalog.js by hand and tests/test_site_checkout.py fails if
+  the two disagree. The button POSTs { sku, quantity } to /api/checkout, which
+  builds the Stripe session from the catalog on the server — so what is printed
+  here is only ever a description of what the server charges.
+-->
+<style>
+  :root {
+    --paper:#F5F6F4; --surface:#FFFFFF; --ink:#12181C; --slate:#59636B; --faint:#69727A; --line:#DDE2DE;
+    --line-strong:#C9CFCA; --signal:#0B7486; --on-signal:#FFFFFF; --warn:#8A5A00; --radius:6px;
+    --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --font-mono:ui-monospace,"SF Mono","Cascadia Code","Roboto Mono",Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --paper:#0B131B; --surface:#111C26; --ink:#E9F1F7; --slate:#9DB0BE; --faint:#7A8D9B; --line:#22323F;
+            --line-strong:#2F4454; --signal:#17B3CC; --on-signal:#04222A; --warn:#F2B84B; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:var(--font-sans); line-height:1.6; }
+  header, main, footer { max-width:980px; margin:0 auto; padding:0 24px; }
+  header { display:flex; justify-content:space-between; align-items:center; padding-top:20px; padding-bottom:20px; }
+  header a { color:var(--ink); text-decoration:none; font-weight:700; }
+  header nav a { font-family:var(--font-mono); font-size:13px; font-weight:400; color:var(--slate); margin-left:18px; }
+  .product { display:grid; grid-template-columns:1fr 1fr; gap:40px; align-items:start; margin:24px auto 56px; }
+  @media (max-width:760px) { .product { grid-template-columns:1fr; gap:24px; } }
+  .shot { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:12px; }
+  .shot img { width:100%; height:auto; display:block; border-radius:4px; }
+  .eyebrow { font-family:var(--font-mono); font-size:12px; letter-spacing:0.16em; text-transform:uppercase; color:var(--signal); margin:0 0 8px; }
+  h1 { margin:0 0 10px; font-size:clamp(26px,4vw,36px); letter-spacing:-0.02em; line-height:1.2; }
+  .price { font-size:32px; font-weight:750; margin:6px 0 2px; }
+  .ship { color:var(--slate); font-size:14.5px; margin:0 0 18px; }
+  ul { padding-left:20px; margin:0 0 20px; }
+  li { margin:3px 0; }
+  .buyrow { display:flex; gap:12px; align-items:end; flex-wrap:wrap; margin:6px 0 10px; }
+  label { font-size:13px; color:var(--slate); display:block; margin-bottom:4px; }
+  select { font:inherit; padding:10px 12px; border-radius:var(--radius); border:1px solid var(--line-strong);
+           background:var(--surface); color:var(--ink); }
+  button { font-family:var(--font-mono); font-size:14px; padding:12px 20px; border-radius:var(--radius); cursor:pointer;
+           border:1px solid var(--signal); background:var(--signal); color:var(--on-signal); }
+  button[disabled] { opacity:0.6; cursor:progress; }
+  button:focus-visible, select:focus-visible, a:focus-visible { outline:2px solid var(--signal); outline-offset:2px; }
+  .total { font-size:14.5px; color:var(--slate); margin:0 0 6px; }
+  .msg { min-height:1.6em; font-size:14.5px; margin:8px 0 0; }
+  .msg.err { color:var(--warn); }
+  .fine { color:var(--faint); font-size:13.5px; }
+  .fine a, footer a { color:var(--slate); }
+  footer { border-top:1px solid var(--line); padding-top:18px; padding-bottom:40px; color:var(--faint); font-size:13.5px; }
+</style>
+</head>
+<body>
+<header>
+  <a href="/">Setpoint · Datum Labs</a>
+  <nav><a href="/pilot">Free pilot</a><a href="https://setpoint.datumlaboratories.com">Setup &amp; flashing</a></nav>
+</header>
+
+<main>
+  <section class="product">
+    <div class="shot">
+      <img src="/product-kit.jpg" width="991" height="1000" alt="A built Setpoint kit: the carrier board with its ESP32-C3 and TP4056 charger, the waterproof stainless DS18B20 probe, and an 18650 cell in its holder.">
+    </div>
+    <div>
+      <p class="eyebrow">DIY kit · in stock</p>
+      <h1>Setpoint DIY Kit</h1>
+      <p>A Wi-Fi temperature monitor that reports to a free app on your own computer. No cloud, no account, no subscription.</p>
+      <div class="price">$39</div>
+      <p class="ship">+ $6 tracked US shipping ($2 for each extra kit in the same box)</p>
+      <ul>
+        <li>Carrier board, ESP32-C3, TP4056 charger, switch and headers</li>
+        <li>Waterproof stainless DS18B20 probe, pre-terminated</li>
+        <li>USB-C data cable and a printed quick-start card</li>
+        <li>You solder it, then flash it from your browser</li>
+        <li><b>Bring your own 18650 cell</b> (lithium shipping rules)</li>
+      </ul>
+
+      <div class="buyrow">
+        <div>
+          <label for="qty">Quantity</label>
+          <select id="qty">
+            <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+            <option>6</option><option>7</option><option>8</option><option>9</option><option>10</option>
+          </select>
+        </div>
+        <button id="buyBtn" type="button">Check out securely →</button>
+      </div>
+      <p class="total" id="total">Total $45 including shipping, plus any sales tax.</p>
+      <p class="msg" id="msg" role="status" aria-live="polite"></p>
+      <noscript><p class="msg err">Checkout needs JavaScript. Email <a href="mailto:support@datumlaboratories.com">support@datumlaboratories.com</a> and I'll send you a payment link.</p></noscript>
+      <p class="fine">Payment is handled by Stripe; your card details never reach this site. Kits ship within 3–5 business days.
+        Build guide and browser flasher: <a href="https://setpoint.datumlaboratories.com">setpoint.datumlaboratories.com</a>.
+        Questions? <a href="mailto:support@datumlaboratories.com">support@datumlaboratories.com</a></p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  © Datum Laboratories LLC · <a href="/">Setpoint</a> · <a href="/replacement-parts">Replacement parts</a> · <a href="/services">Services</a>
+</footer>
+
+<script>
+(function () {
+  // Display only: the server charges from its own catalog (functions/api/_catalog.js).
+  var UNIT = 39, SHIP_FIRST = 6, SHIP_EACH = 2;
+  var qty = document.getElementById("qty"), btn = document.getElementById("buyBtn");
+  var msg = document.getElementById("msg"), total = document.getElementById("total");
+  var params = new URLSearchParams(location.search);
+  var sku = params.get("sku") || "diy-kit";
+
+  function show(text, isErr) { msg.textContent = text; msg.className = "msg" + (isErr ? " err" : ""); }
+  function retotal() {
+    var n = parseInt(qty.value, 10) || 1;
+    total.textContent = "Total $" + (UNIT * n + SHIP_FIRST + SHIP_EACH * (n - 1)) +
+      " including shipping, plus any sales tax.";
+  }
+  qty.addEventListener("change", retotal);
+  retotal();
+  if (params.get("cancelled")) show("Checkout cancelled — nothing was charged.", false);
+
+  var MESSAGES = {
+    sold_out: "This batch is sold out. Email support@datumlaboratories.com to hear when the next one is ready.",
+    not_enough_stock: "There aren't that many left in this batch — try a smaller quantity.",
+    not_for_sale: "That product isn't on sale yet.",
+    too_many_requests: "Too many attempts — wait a minute and try again.",
+  };
+  btn.addEventListener("click", function () {
+    btn.disabled = true;
+    show("Opening secure checkout…", false);
+    fetch("/api/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sku: sku, quantity: parseInt(qty.value, 10) || 1 }),
+    }).then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (d) {
+        if (d && d.ok && d.url) { location.href = d.url; return; }
+        btn.disabled = false;
+        show(MESSAGES[d && d.error] || "Checkout is unavailable right now. Email support@datumlaboratories.com and I'll send you a payment link.", true);
+      })
+      .catch(function () {
+        btn.disabled = false;
+        show("Couldn't reach checkout — check your connection and try again.", true);
+      });
+  });
+})();
+</script>
+</body>
+</html>

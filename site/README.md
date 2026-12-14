@@ -6,7 +6,7 @@ deliberate.
 
 | Page | Serves | Primary call to action |
 |---|---|---|
-| `index.html` | Product overview, all audiences | DIY kit ($39, Tindie) |
+| `index.html` | Product overview, all audiences | DIY kit ($39, `/buy`) |
 | `pilot.html` | **Restaurant owners — the highest-value offer available today** | Book the free 30-day loaner pilot |
 | `walk-in-cooler.html` | Restaurants searching for cooler/freezer monitoring | Book the pilot (kit demoted to secondary) |
 | `freezer-alarm.html` | Consumers/prosumers searching freezer & fridge terms | DIY kit |
@@ -15,6 +15,8 @@ deliberate.
 | `services.html` | Contracting clients | Start a project |
 | `replacement-parts.html` | Repair customers (its own funnel, with quote form) | Free quote |
 | `about.html` | Anyone checking who is behind it | — |
+| `buy.html` | Anyone ready to order the DIY kit — every buy button lands here | Stripe Checkout |
+| `order-complete.html` | Buyers after a successful payment | `noindex` · build guide |
 | `404.html` | — | `noindex` |
 
 ## Navigation
@@ -230,14 +232,67 @@ Set it to `""` to fall back to the safe **"coming soon"** state (no dead link) i
 > `<img>`, then write the caption. Copy the `.case` block to add more demos or real jobs as they
 > come in. It's safe to show as-is, but real photos make it land.
 
+## Selling online: Stripe (`/buy`, `/api/checkout`, `/api/stripe-webhook`)
+
+Every buy button on the site links to [`buy.html`](buy.html). Its **Check out** button
+POSTs `{ sku, quantity }` to [`functions/api/checkout.js`](../functions/api/checkout.js),
+which builds a Stripe Checkout session **from [`_catalog.js`](../functions/api/_catalog.js)
+on the server** — name, price and shipping never come from the browser — and redirects
+the buyer to Stripe's hosted payment page. After payment Stripe sends them to
+[`order-complete.html`](order-complete.html), and calls
+[`stripe-webhook.js`](../functions/api/stripe-webhook.js), which records the order,
+counts stock down and emails you where to ship it. Paid **invoices** (quoted parts
+work, see [`docs/QUOTE_TEMPLATE.md`](../docs/QUOTE_TEMPLATE.md)) trigger an email too.
+
+| Binding / var | Type | Needed? | Purpose |
+|---|---|---|---|
+| `STRIPE_SECRET_KEY` | secret | **required** | `sk_test_…` while testing, then `sk_live_…` |
+| `STRIPE_WEBHOOK_SECRET` | secret | **required** | `whsec_…` for the endpoint below |
+| `ORDER_NOTIFY_TO` | var | recommended | Where order and invoice-paid emails go (falls back to `QUOTE_NOTIFY_TO`) |
+| `ORDER_FROM` | var | optional | From address (falls back to `QUOTE_FROM`); must be a Resend-verified domain |
+| `STRIPE_AUTOMATIC_TAX` | var | optional | `1` once Stripe Tax is configured in the Dashboard |
+| `RESEND_API_KEY` | secret | already set for quotes | Sends the order email |
+| `WAITLIST` | KV | already bound | Orders under `order:`, stock under `stock:<sku>` |
+
+**Setup, once:**
+
+1. **Stripe Dashboard** (in test mode first): *Developers → API keys* → copy the secret key.
+2. *Developers → Webhooks → Add endpoint*: `https://datumlaboratories.com/api/stripe-webhook`,
+   events **`checkout.session.completed`**, **`checkout.session.async_payment_succeeded`**,
+   **`invoice.paid`**. Copy its signing secret.
+3. **Pages project → Settings → Environment variables**: add `STRIPE_SECRET_KEY` and
+   `STRIPE_WEBHOOK_SECRET` as **secrets**, `ORDER_NOTIFY_TO` as a variable. Redeploy.
+4. **Test:** open `/buy`, check out with card `4242 4242 4242 4242` (any future date, any
+   CVC). You should land on `/order-complete` and get the order email. Then repeat steps
+   1–3 with the **live** keys and a live-mode webhook.
+5. **Optional stock limit:** KV → `WAITLIST` → add key `stock:diy-kit` with the number of
+   kits on hand (e.g. `25`). Checkout refuses once it reaches 0; the webhook counts it
+   down. Delete the key for no limit.
+6. **Sales tax:** register with the Georgia Tax Center, turn on Stripe Tax, then set
+   `STRIPE_AUTOMATIC_TAX=1`.
+
+**Before go-live, also fix the quote email sender:** the live site sends quote
+notifications from `onboarding@resend.dev` (Resend's test sender). Verify
+`datumlaboratories.com` in Resend and correct `QUOTE_FROM`, or those emails keep
+landing in spam.
+
+**Reading orders:** `GET /api/checkout?token=…` (the `WAITLIST_TOKEN`) returns recorded
+orders, newest first. Stripe's Dashboard has the same and more.
+
+**Assembled units** are in the catalog with `available: false`; checkout refuses them
+(409) until the FCC SDoC is done. Flip the flag and add their buy buttons then.
+
 ## Keep in sync by hand
 
 Some facts must match the rest of the repo and the live listing when they change:
 
-- **DIY kit price** — currently **$39** (matches the Tindie listing / `docs/BOM.md`).
+- **DIY kit price** — currently **$39** + $6 shipping ($2 each extra). It lives in
+  `functions/api/_catalog.js`, which is what Stripe charges; `buy.html` and the pages
+  print it. `tests/test_site_checkout.py` fails if they disagree.
 - **Battery life** — currently "weeks" pending bench testing; raise only once the
   real number is confirmed (see `docs/TINDIE_LISTING.md` honest-specs framing).
-- **Tindie "Buy" link** — the DIY card links to the live Tindie product URL.
+- **Buy links** — every one points at `/buy`; nothing links to Tindie. If the kit is
+  still listed there, hide it: `docs/TINDIE_LISTING.md` notes Tindie's exclusivity rule.
 - **Contact email** — `thomas.allen@datumlaboratories.com` (Zoho Mail mailbox). This is the address
   shown in every `mailto:` link on the site and the default `QUOTE_FROM`/`QUOTE_NOTIFY_TO` target, so
   the whole site reaches one inbox with no aliases required. (Cloudflare Email Routing is retired now

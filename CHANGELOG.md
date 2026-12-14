@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Website: the DIY kit sells on datumlaboratories.com through Stripe.** Every buy
+  button now goes to `/buy`, which starts a Stripe Checkout built on the server from
+  `functions/api/_catalog.js`, so the price can't be changed from the browser. A signed
+  webhook records each order, counts an optional `stock:<sku>` down, and emails the
+  ship-to address. It also emails when a quoted job's Stripe invoice is paid
+  (`docs/QUOTE_TEMPLATE.md`). Assembled units are in the catalog but refuse checkout
+  until the FCC SDoC is done. All Tindie links are gone. `tests/test_site_checkout.py`
+  holds every printed price to the catalog. The tests also found and fixed a bug before
+  release: an explicit quantity of 0 had been treated as 1.
+
 - **Probe details from the Devices page.** Each discovered probe's card has a
   **Details** button: the hub fetches the probe's `/status` and shows firmware,
   power mode, on-probe limits, upload backlog and storage in plain words. It

@@ -16,6 +16,11 @@ import { onRequestPost as quotePost, onRequestGet as quoteGet }
   from "../functions/api/quote.js";
 import { timingSafeEqual, isAllowedOrigin, exportRecords, fitsMetadata }
   from "../functions/api/_shared.js";
+import { onRequestPost as checkoutPost, onRequestGet as checkoutGet, stripeForm }
+  from "../functions/api/checkout.js";
+import { onRequestPost as webhookPost, verifyStripeSignature }
+  from "../functions/api/stripe-webhook.js";
+import { CATALOG, shippingFor } from "../functions/api/_catalog.js";
 
 let failures = 0;
 function check(name, cond, detail) {
@@ -319,6 +324,168 @@ console.log("fitsMetadata");
 check("small record fits", fitsMetadata({ email: "a@b.co", ts: "x" }) !== null);
 check("oversized record rejected (KV caps metadata at 1 KiB)",
   fitsMetadata({ email: "a@b.co", message: "x".repeat(5000) }) === null);
+
+
+// ── Stripe checkout ────────────────────────────────────────────────────────
+// fetch is the only way out of these Functions, so a recording fake stands in
+// for Stripe and Resend: every call is kept, and each test says what it returns.
+const realFetch = globalThis.fetch;
+function fakeFetch(handler) {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), init: init || {} });
+    return handler(String(url), init || {});
+  };
+  return calls;
+}
+const stripeOk = () => new Response(JSON.stringify({ id: "cs_test_1", url: "https://checkout.stripe.com/c/pay/cs_test_1" }),
+                                   { status: 200, headers: { "content-type": "application/json" } });
+const buy = (body, origin) => req("https://datumlaboratories.com/api/checkout", { body, origin });
+
+console.log("checkout");
+{
+  const env = { STRIPE_SECRET_KEY: "sk_test_x", WAITLIST: new FakeKV() };
+  const calls = fakeFetch(stripeOk);
+
+  let r = await checkoutPost({ request: buy({ sku: "diy-kit", quantity: 1 }, "https://evil.example"), env });
+  await eq("foreign origin refused", r.status, 403);
+  r = await checkoutPost({ request: buy({ sku: "nope" }), env });
+  await eq("unknown product 404", r.status, 404);
+  r = await checkoutPost({ request: buy({ sku: "setpoint-fixed", quantity: 1 }), env });
+  await eq("assembled unit refused until the FCC SDoC is done", r.status, 409);
+  await eq("…and says why", (await parse(r)).error, "not_for_sale");
+  r = await checkoutPost({ request: buy({ sku: "diy-kit", quantity: 0 }), env });
+  await eq("quantity 0 refused", r.status, 422);
+  r = await checkoutPost({ request: buy({ sku: "diy-kit", quantity: 11 }), env });
+  await eq("quantity over the cap refused", r.status, 422);
+  await eq("nothing reached Stripe for any refusal", calls.length, 0);
+
+  r = await checkoutPost({ request: buy({ sku: "diy-kit", quantity: 1 }), env: { WAITLIST: new FakeKV() } });
+  await eq("no secret key: 503, not a crash", r.status, 503);
+
+  // The real thing — and a buyer who edited the page to pay 1 cent.
+  r = await checkoutPost({ request: buy({ sku: "diy-kit", quantity: 3, unit_amount: 1, price: 1 }), env });
+  const out = await parse(r);
+  await eq("returns the Stripe URL", out.url, "https://checkout.stripe.com/c/pay/cs_test_1");
+  await eq("one call to Stripe", calls.length, 1);
+  const sent = new URLSearchParams(calls[0].init.body);
+  await eq("posted to the Checkout Sessions API", calls[0].url, "https://api.stripe.com/v1/checkout/sessions");
+  await eq("authorised with the secret key", calls[0].init.headers.authorization, "Bearer sk_test_x");
+  await eq("price comes from the catalog, never the browser",
+    sent.get("line_items[0][price_data][unit_amount]"), String(CATALOG["diy-kit"].unit_amount));
+  await eq("quantity carried", sent.get("line_items[0][quantity]"), "3");
+  await eq("shipping = first + 2 extra",
+    sent.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"), String(600 + 2 * 200));
+  await eq("US shipping address required", sent.get("shipping_address_collection[allowed_countries][0]"), "US");
+  await eq("sku rides in metadata for the webhook", sent.get("metadata[sku]"), "diy-kit");
+  check("returns to /order-complete with the session id",
+    sent.get("success_url") === "https://datumlaboratories.com/order-complete?session={CHECKOUT_SESSION_ID}");
+  check("no tax params unless STRIPE_AUTOMATIC_TAX=1", sent.get("automatic_tax[enabled]") === null);
+
+  const envTax = { ...env, STRIPE_AUTOMATIC_TAX: "1" };
+  await checkoutPost({ request: buy({ sku: "diy-kit", quantity: 1 }), env: envTax });
+  await eq("automatic tax switched on by the env var",
+    new URLSearchParams(calls[1].init.body).get("automatic_tax[enabled]"), "true");
+
+  // Stock: a counted batch stops selling at zero.
+  const kv = new FakeKV();
+  await kv.put("stock:diy-kit", "2");
+  const envStock = { STRIPE_SECRET_KEY: "sk_test_x", WAITLIST: kv };
+  r = await checkoutPost({ request: buy({ sku: "diy-kit", quantity: 3 }), env: envStock });
+  await eq("more than the stock left: refused", (await parse(r)).error, "not_enough_stock");
+  await kv.put("stock:diy-kit", "0");
+  r = await checkoutPost({ request: buy({ sku: "diy-kit", quantity: 1 }), env: envStock });
+  await eq("sold out at zero", (await parse(r)).error, "sold_out");
+
+  // Stripe refusing (bad params) must not leak its message to the buyer.
+  fakeFetch(() => new Response(JSON.stringify({ error: { message: "Invalid param: line_items" } }), { status: 400 }));
+  r = await checkoutPost({ request: buy({ sku: "diy-kit", quantity: 1 }), env });
+  const bad = await parse(r);
+  await eq("Stripe error → 502", r.status, 502);
+  check("Stripe's message not shown to the buyer", !JSON.stringify(bad).includes("line_items"));
+
+  globalThis.fetch = realFetch;
+  check("stripeForm encodes nested arrays",
+    stripeForm({ a: [{ b: { c: 1 } }], d: "x" }).toString() === "a%5B0%5D%5Bb%5D%5Bc%5D=1&d=x");
+  check("shippingFor one kit is the base rate", shippingFor(CATALOG["diy-kit"], 1) === 600);
+}
+
+// ── Stripe webhook ─────────────────────────────────────────────────────────
+console.log("stripe webhook");
+async function sign(payload, secret, t) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(`${t}.${payload}`)));
+  return `t=${t},v1=${[...sig].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+const hook = async (event, env, { secret = "whsec_test", t = Math.floor(Date.now() / 1000), header } = {}) => {
+  const payload = JSON.stringify(event);
+  const h = header !== undefined ? header : await sign(payload, secret, t);
+  return webhookPost({ request: new Request("https://datumlaboratories.com/api/stripe-webhook",
+    { method: "POST", headers: { "stripe-signature": h }, body: payload }), env });
+};
+const paidSession = {
+  id: "evt_1", type: "checkout.session.completed",
+  data: { object: {
+    id: "cs_test_1", created: 1797000000, payment_status: "paid", amount_total: 8300, currency: "usd",
+    metadata: { sku: "diy-kit", quantity: "2" },
+    customer_details: { email: "buyer@example.com", name: "Pat Buyer", phone: "+15555550100" },
+    collected_information: { shipping_details: { name: "Pat Buyer", address: {
+      line1: "1 Main St", city: "Kennesaw", state: "GA", postal_code: "30144", country: "US" } } },
+  } },
+};
+{
+  const kv = new FakeKV();
+  await kv.put("stock:diy-kit", "25");
+  const env = { STRIPE_WEBHOOK_SECRET: "whsec_test", WAITLIST: kv, RESEND_API_KEY: "re_x",
+                ORDER_NOTIFY_TO: "orders@datumlaboratories.com" };
+  const calls = fakeFetch(() => new Response("{}", { status: 200 }));
+
+  let r = await hook(paidSession, env, { header: "" });
+  await eq("unsigned request refused", r.status, 400);
+  r = await hook(paidSession, env, { secret: "whsec_wrong" });
+  await eq("wrong secret refused", r.status, 400);
+  r = await hook(paidSession, env, { t: Math.floor(Date.now() / 1000) - 3600 });
+  await eq("stale (replayed) signature refused", r.status, 400);
+  await eq("nothing stored or sent for any refusal", calls.length + (await kv.get("order:cs_test_1") ? 1 : 0), 0);
+
+  r = await hook(paidSession, env);
+  await eq("signed, paid order accepted", (await parse(r)).result, "recorded");
+  const order = JSON.parse(await kv.get("order:cs_test_1"));
+  await eq("order stored with the buyer's email", order.email, "buyer@example.com");
+  await eq("…and the ship-to address", order.address.postal_code, "30144");
+  await eq("stock counted down by the quantity", await kv.get("stock:diy-kit"), "23");
+  await eq("one email sent", calls.length, 1);
+  const mail = JSON.parse(calls[0].init.body);
+  await eq("…to the order inbox", mail.to[0], "orders@datumlaboratories.com");
+  check("…naming the product and the address", mail.html.includes("Kennesaw") && mail.subject.includes("Setpoint DIY Kit"));
+  await eq("…replying to the buyer", mail.reply_to, "buyer@example.com");
+
+  r = await hook(paidSession, env);
+  await eq("Stripe's retry is recognised", (await parse(r)).result, "duplicate");
+  await eq("no second email, no second count", calls.length + Number(await kv.get("stock:diy-kit")), 1 + 23);
+
+  const unpaid = JSON.parse(JSON.stringify(paidSession));
+  unpaid.data.object.id = "cs_test_2"; unpaid.data.object.payment_status = "unpaid";
+  r = await hook(unpaid, env);
+  await eq("a session not yet paid is not an order", (await parse(r)).result, "not_paid_yet");
+
+  const inv = { id: "evt_2", type: "invoice.paid", data: { object: {
+    id: "in_1", number: "DL-0001", amount_paid: 12500, currency: "usd",
+    customer_name: "Joseph W", customer_email: "joe@example.com",
+    hosted_invoice_url: "https://invoice.stripe.com/i/x" } } };
+  r = await hook(inv, env);
+  await eq("paid invoice → notified", (await parse(r)).result, "notified");
+  check("invoice email names the amount and the customer",
+    JSON.parse(calls.at(-1).init.body).subject === "Invoice paid — $125.00 from Joseph W");
+
+  r = await hook({ id: "evt_3", type: "customer.created", data: { object: {} } }, env);
+  await eq("other events acknowledged and ignored", (await parse(r)).result, "ignored");
+
+  check("signature check rejects a tampered body",
+    !(await verifyStripeSignature('{"x":2}', await sign('{"x":1}', "s", 100), "s", 100)));
+  globalThis.fetch = realFetch;
+}
 
 console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);
