@@ -28,11 +28,13 @@ export const CATALOG = {
   },
   // Assembled units are listed so the code is ready, but they are NOT for sale:
   // a finished radio device needs its FCC Part 15B SDoC first (docs/COMPLIANCE.md).
-  // Flip `available` only once the signed test report is on file.
+  // Flip `available` only once the signed test report is on file. Their prices
+  // match the "est." prices on the homepage tiers and the ROI calculator, so
+  // launch day is a flag flip, not a repricing.
   "setpoint-fixed": {
     name: "Setpoint Fixed (USB)",
     description: "Assembled, pre-flashed and tested Setpoint probe for always-on USB power.",
-    unit_amount: 5500,
+    unit_amount: 5900,
     shipping: { label: "USPS Ground Advantage (tracked)", first: 600, each_additional: 200,
                 min_days: 3, max_days: 7 },
     max_qty: 20,
@@ -42,7 +44,7 @@ export const CATALOG = {
   "setpoint-portable": {
     name: "Setpoint Portable (battery)",
     description: "Assembled, pre-flashed and tested Setpoint probe with rechargeable battery.",
-    unit_amount: 6500,
+    unit_amount: 6900,
     shipping: { label: "USPS Ground Advantage (tracked)", first: 600, each_additional: 200,
                 min_days: 3, max_days: 7 },
     max_qty: 20,

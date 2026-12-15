@@ -91,3 +91,47 @@ def test_the_success_and_cancel_pages_exist_at_the_urls_checkout_uses():
     assert '"/buy?sku="' in js
     assert (SITE / "order-complete.html").exists() and (SITE / "buy.html").exists()
     assert 'name="robots" content="noindex"' in (SITE / "order-complete.html").read_text(encoding="utf-8")
+
+
+def _unit_cents(sku):
+    block = CATALOG.split(f'"{sku}": {{', 1)[1].split("\n  },", 1)[0]
+    return int(re.search(r"unit_amount: (\d+)", block).group(1))
+
+
+def test_the_assembled_estimates_on_the_site_are_the_prices_checkout_will_charge():
+    """Not for sale yet, but the homepage shows "$59 est." / "$69 est." and the ROI
+    calculator prices a fleet at $69. The catalog once said $55/$65 (from BOM.md),
+    so launch day would have charged a different number from the one advertised
+    for months. Pinned now so the flag flip is the only change on launch day."""
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    shown = re.findall(r'<div class="price">\$(\d+) <small>est\.</small></div>', html)
+    want = [str(_unit_cents("setpoint-fixed") // 100), str(_unit_cents("setpoint-portable") // 100)]
+    assert shown == want, f"homepage assembled tiers show {shown}, catalog has {want}"
+    roi = (SITE / "roi-calculator.html").read_text(encoding="utf-8")
+    assert f"around ${want[1]} for an assembled unit" in roi, "ROI calculator's assembled price disagrees"
+
+
+def test_the_buy_page_previews_with_its_price_when_shared():
+    """/buy is the link pasted into forums and texts; without preview tags it
+    shows up as a bare URL. Its preview title carries the catalog price."""
+    html = (SITE / "buy.html").read_text(encoding="utf-8")
+    for tag in ('property="og:title"', 'property="og:image"', 'name="twitter:card"', 'property="og:url"'):
+        assert tag in html, f"buy.html is missing {tag}"
+    title = re.search(r'property="og:title" content="([^"]+)"', html).group(1)
+    assert title.endswith(KIT), f"preview title shows another price: {title}"
+
+
+def test_security_headers_do_not_break_the_camera_tool():
+    """site/_headers blocks the camera everywhere except where it is used. The
+    parts page embeds CamScan in an iframe that needs it; a blanket camera=()
+    would break the measuring tool with no error a customer could report."""
+    headers = (SITE / "_headers").read_text(encoding="utf-8")
+    parts = (SITE / "replacement-parts.html").read_text(encoding="utf-8")
+    origin = re.search(r'MEASURE_URL = "(https://[^"/]+)', parts).group(1)
+    policy = re.search(r"Permissions-Policy: (.+)", headers).group(1)
+    camera = re.search(r"camera=\(([^)]*)\)", policy).group(1)
+    assert "self" in camera and f'"{origin}"' in camera, \
+        f"camera policy ({camera}) no longer allows the CamScan origin {origin}"
+    for h in ("X-Content-Type-Options: nosniff", "X-Frame-Options: DENY",
+              "frame-ancestors 'none'", "Referrer-Policy:"):
+        assert h in headers

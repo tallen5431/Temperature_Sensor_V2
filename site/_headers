@@ -1,0 +1,20 @@
+# Cloudflare Pages response headers for every static page and asset.
+# (Functions under /api set their own; this file does not touch them.)
+#
+# A full Content-Security-Policy is deliberately NOT set: every page carries its
+# script and styles inline, so a strict policy would break them and a loose one
+# would protect little. `frame-ancestors` is the one CSP directive set here,
+# because it is independent of scripts: no other site may frame these pages
+# (clickjacking a buy or quote button).
+#
+# Camera: the replacement-parts page embeds CamScan from
+# measure.datumlaboratories.com in an iframe with allow="camera". A blanket
+# camera=() would silently break that tool, so the camera is allowed for this
+# site and that one origin only. tests/test_site_checkout.py pins this.
+
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(self "https://measure.datumlaboratories.com"), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()
