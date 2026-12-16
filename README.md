@@ -7,6 +7,19 @@
 
 **Local-first temperature (and humidity) monitoring for your fridge, freezer, fermentation, server closet, or greenhouse — with no cloud, no account, and no telemetry.**
 
+<p align="center">
+  <img src="docs/images/assembly/08-finished-unit.jpg" alt="A built Setpoint probe: ESP32-C3 carrier board, waterproof stainless DS18B20 probe and 18650 cell" width="45%">
+  &nbsp;
+  <img src="docs/images/assembly/11-dashboard.jpg" alt="The Setpoint dashboard showing a live temperature chart" width="45%">
+</p>
+
+<p align="center">
+  <b><a href="https://datumlaboratories.com/buy">Buy the DIY kit</a></b> ·
+  <a href="https://setpoint.datumlaboratories.com">Flash a board from your browser</a> ·
+  <a href="docs/USER_MANUAL.md">User manual</a> ·
+  <a href="https://datumlaboratories.com/">datumlaboratories.com</a>
+</p>
+
 Setpoint is a small appliance app that runs on your own Windows or Linux PC (or a NAS / Docker host). Wireless **Setpoint** sensors send their readings to it over your home or office network, and you watch everything live in your web browser. Data is stored in a local **SQLite** database on your machine and never leaves it — there is nothing to sign up for and nothing phoning home. Designed for **end users**: plug in the hub PC, power a probe, and data starts flowing with no manual setup.
 
 ---

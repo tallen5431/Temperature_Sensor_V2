@@ -51,7 +51,8 @@ def test_every_kit_button_goes_to_the_buy_page():
 
 def test_the_buy_page_prints_the_catalog_price_and_shipping():
     html = (SITE / "buy.html").read_text(encoding="utf-8")
-    assert f'<div class="price">{KIT}</div>' in html
+    # The static price is the fallback shown if the live lookup fails.
+    assert re.search(rf'<div class="price"[^>]*>\{KIT}</div>', html), "buy page fallback price changed"
     assert f"+ ${SHIP_FIRST // 100} tracked US shipping (${SHIP_EACH // 100} for each extra kit" in html
     # The running-total script uses the same three numbers.
     script = html.split("<script>", 1)[1]
@@ -79,10 +80,21 @@ def test_secondary_pages_quote_the_same_kit_price(name):
 
 def test_assembled_units_cannot_be_checked_out_yet():
     """site/README.md rule 1 and docs/COMPLIANCE.md: no assembled unit is sold
-    before its FCC SDoC. The catalog is where that is enforced now, so pin it."""
+    before its FCC SDoC. The catalog is where that is enforced, so this is the
+    second key on the launch switch: flipping `available` fails here unless the
+    filled-in SDoC record exists (docs/ASSEMBLED_LAUNCH.md, step 2)."""
+    sdoc = REPO / "docs" / "compliance" / "SDOC.md"
     for sku in ("setpoint-fixed", "setpoint-portable"):
         block = CATALOG.split(f'"{sku}": {{', 1)[1].split("\n  },", 1)[0]
-        assert "available: false" in block, f"{sku} is purchasable — has the SDoC been signed?"
+        if "available: false" in block:
+            continue
+        assert sdoc.exists(), (
+            f"{sku} is for sale but docs/compliance/SDOC.md does not exist. Record the "
+            f"signed SDoC first (docs/ASSEMBLED_LAUNCH.md, launch-day step 2).")
+        text = sdoc.read_text(encoding="utf-8")
+        assert "[" not in text, "docs/compliance/SDOC.md still has unfilled [brackets]"
+        for field in ("Test report no.:", "Responsible party", "Signed:", "2AC7Z-ESPC3WROOM02"):
+            assert field in text, f"docs/compliance/SDOC.md is missing {field!r}"
 
 
 def test_the_success_and_cancel_pages_exist_at_the_urls_checkout_uses():
@@ -135,3 +147,19 @@ def test_security_headers_do_not_break_the_camera_tool():
     for h in ("X-Content-Type-Options: nosniff", "X-Frame-Options: DENY",
               "frame-ancestors 'none'", "Referrer-Policy:"):
         assert h in headers
+
+
+
+def test_launch_emails_quote_the_catalog_prices():
+    """docs/LAUNCH_EMAILS.md goes to real people; a price there that checkout
+    does not charge is a promise broken at the first click."""
+    emails = (REPO / "docs" / "LAUNCH_EMAILS.md").read_text(encoding="utf-8")
+    founding = re.search(r"founding: \{ unit_amount: (\d+), units: (\d+)", CATALOG)
+    vol = re.search(r"volume: \{ min_qty: (\d+), unit_amount: (\d+)", CATALOG)
+    assert f"{founding.group(2)} kits at ${int(founding.group(1)) // 100}" in emails
+    assert f"(then {KIT})" in emails
+    word = {2: "Two", 3: "Three", 4: "Four", 5: "Five"}[int(vol.group(1))]
+    assert f"{word} or more are ${int(vol.group(2)) // 100} each" in emails
+    assert f"${SHIP_FIRST // 100}" in emails
+    for sku in ("setpoint-fixed", "setpoint-portable"):
+        assert f"${_unit_cents(sku) // 100}:" in emails, f"email B shows another price for {sku}"

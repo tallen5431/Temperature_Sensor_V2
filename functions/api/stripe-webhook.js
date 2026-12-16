@@ -64,6 +64,7 @@ function orderRecord(session) {
     session: session.id,
     sku: md.sku || "",
     quantity: parseInt(md.quantity || "1", 10),
+    tier: md.tier || "regular",
     email: cd.email || "",
     name: cd.name || ship.name || "",
     phone: cd.phone || "",
@@ -81,7 +82,8 @@ function orderEmail(o) {
   const lines = [o.ship_to, a.line1, a.line2, [a.city, a.state, a.postal_code].filter(Boolean).join(" "),
                  a.country].filter(Boolean);
   return {
-    subject: `New order — ${o.quantity} × ${item ? item.name : o.sku} (${money(o.total, o.currency)})`,
+    subject: `New order — ${o.quantity} × ${item ? item.name : o.sku}` +
+      `${o.tier === "founding" ? " (founding)" : ""} (${money(o.total, o.currency)})`,
     html:
       '<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;line-height:1.6">' +
       `<h2 style="margin:0 0 12px">${escapeHtml(o.quantity)} × ${escapeHtml(item ? item.name : o.sku)}</h2>` +
@@ -109,6 +111,13 @@ async function handlePaidSession(env, session) {
       // At hand-built-batch volumes that is a one-kit error, caught when packing.
       const left = parseInt(raw, 10) - o.quantity;
       await env.WAITLIST.put("stock:" + o.sku, String(left));
+    }
+    if (o.tier === "founding") {
+      // Ends the launch offer on its own once its units are sold (checkout.js
+      // foundingLeft). Same non-atomic caveat as stock: at worst one extra kit.
+      const key = `sold:${o.sku}:founding`;
+      const sold = parseInt((await env.WAITLIST.get(key)) || "0", 10) || 0;
+      await env.WAITLIST.put(key, String(sold + o.quantity));
     }
   }
   const mail = orderEmail(o);

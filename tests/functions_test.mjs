@@ -20,7 +20,7 @@ import { onRequestPost as checkoutPost, onRequestGet as checkoutGet, stripeForm 
   from "../functions/api/checkout.js";
 import { onRequestPost as webhookPost, verifyStripeSignature }
   from "../functions/api/stripe-webhook.js";
-import { CATALOG, shippingFor } from "../functions/api/_catalog.js";
+import { CATALOG, shippingFor, priceFor } from "../functions/api/_catalog.js";
 
 let failures = 0;
 function check(name, cond, detail) {
@@ -371,8 +371,10 @@ console.log("checkout");
   const sent = new URLSearchParams(calls[0].init.body);
   await eq("posted to the Checkout Sessions API", calls[0].url, "https://api.stripe.com/v1/checkout/sessions");
   await eq("authorised with the secret key", calls[0].init.headers.authorization, "Bearer sk_test_x");
+  // 3 kits with all 25 founding units unsold: the founding price, from the
+  // catalog — the 1-cent price the "buyer" sent is ignored either way.
   await eq("price comes from the catalog, never the browser",
-    sent.get("line_items[0][price_data][unit_amount]"), String(CATALOG["diy-kit"].unit_amount));
+    sent.get("line_items[0][price_data][unit_amount]"), String(CATALOG["diy-kit"].founding.unit_amount));
   await eq("quantity carried", sent.get("line_items[0][quantity]"), "3");
   await eq("shipping = first + 2 extra",
     sent.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"), String(600 + 2 * 200));
@@ -408,6 +410,51 @@ console.log("checkout");
   check("stripeForm encodes nested arrays",
     stripeForm({ a: [{ b: { c: 1 } }], d: "x" }).toString() === "a%5B0%5D%5Bb%5D%5Bc%5D=1&d=x");
   check("shippingFor one kit is the base rate", shippingFor(CATALOG["diy-kit"], 1) === 600);
+}
+
+
+// ── Founding price, 3-pack and the public product lookup ───────────────────
+console.log("pricing rules");
+{
+  const kit = CATALOG["diy-kit"];
+  await eq("founding price while the whole order fits", priceFor(kit, 2, 25).unit_amount, 2900);
+  await eq("…not when the order is bigger than what is left", priceFor(kit, 3, 2).tier, "volume");
+  await eq("…and never when sales are not being counted", priceFor(kit, 1, null).tier, "regular");
+  await eq("3-pack price at 3 or more", priceFor(kit, 3, 0).unit_amount, 3300);
+  await eq("$99 for three", priceFor(kit, 3, 0).unit_amount * 3, 9900);
+  await eq("regular price for 1–2 after the founding batch", priceFor(kit, 2, 0).unit_amount, 3900);
+
+  const kv = new FakeKV();
+  const env = { STRIPE_SECRET_KEY: "sk_test_x", WAITLIST: kv };
+  const calls = fakeFetch(stripeOk);
+  await checkoutPost({ request: buy({ sku: "diy-kit", quantity: 2 }), env });
+  let sent = new URLSearchParams(calls.at(-1).init.body);
+  await eq("checkout charges the founding price", sent.get("line_items[0][price_data][unit_amount]"), "2900");
+  await eq("…and tells the webhook so", sent.get("metadata[tier]"), "founding");
+  check("…and names it on Stripe's page", sent.get("line_items[0][price_data][product_data][name]").includes("founding"));
+
+  await kv.put("sold:diy-kit:founding", "25");
+  await checkoutPost({ request: buy({ sku: "diy-kit", quantity: 3 }), env });
+  sent = new URLSearchParams(calls.at(-1).init.body);
+  await eq("after 25 founding sales, 3 kits get the 3-pack price", sent.get("line_items[0][price_data][unit_amount]"), "3300");
+  await eq("…tier volume", sent.get("metadata[tier]"), "volume");
+  globalThis.fetch = realFetch;
+
+  // The public lookup the pages read.
+  const info = async (sku, e) => parse(await checkoutGet({ request: new Request("https://x/api/checkout?sku=" + sku), env: e }));
+  const kv2 = new FakeKV(); await kv2.put("sold:diy-kit:founding", "7");
+  let i = await info("diy-kit", { WAITLIST: kv2 });
+  await eq("lookup: founding units left", i.founding.left, 18);
+  await eq("lookup: for sale", i.for_sale, true);
+  i = await info("setpoint-fixed", { WAITLIST: kv2 });
+  await eq("lookup: assembled not for sale", i.for_sale, false);
+  check("lookup: says why", i.unavailable_reason.includes("FCC"));
+  i = await info("diy-kit", {});
+  await eq("lookup without KV offers no founding price", i.founding, null);
+  const r = await checkoutGet({ request: new Request("https://x/api/checkout?sku=nope"), env: {} });
+  await eq("lookup: unknown sku 404", r.status, 404);
+  const leak = JSON.stringify(await info("diy-kit", { WAITLIST: kv2, WAITLIST_TOKEN: "t" }));
+  check("lookup never returns orders", !leak.includes("orders"));
 }
 
 // ── Stripe webhook ─────────────────────────────────────────────────────────
@@ -464,6 +511,12 @@ const paidSession = {
   r = await hook(paidSession, env);
   await eq("Stripe's retry is recognised", (await parse(r)).result, "duplicate");
   await eq("no second email, no second count", calls.length + Number(await kv.get("stock:diy-kit")), 1 + 23);
+  const founding = JSON.parse(JSON.stringify(paidSession));
+  founding.id = "evt_f"; founding.data.object.id = "cs_test_f"; founding.data.object.metadata.tier = "founding";
+  await hook(founding, env);
+  await eq("a founding sale is counted toward the 25", await kv.get("sold:diy-kit:founding"), "2");
+  await hook(founding, env);
+  await eq("…once, even when Stripe retries", await kv.get("sold:diy-kit:founding"), "2");
 
   const unpaid = JSON.parse(JSON.stringify(paidSession));
   unpaid.data.object.id = "cs_test_2"; unpaid.data.object.payment_status = "unpaid";

@@ -285,6 +285,7 @@
   .kit-shot figcaption { font-size: 12.5px; color: var(--faint); margin-top: 8px; line-height: 1.5; }
   .tier .price { font-family: var(--font-mono); font-size: 34px; font-weight: 600; margin: 16px 0 4px; letter-spacing: -0.02em; }
   .tier .price small { font-size: 14px; color: var(--faint); font-weight: 400; }
+  .tier .price s { font-size: 18px; color: var(--faint); font-weight: 400; margin-left: 6px; }
   .tier .pfor { color: var(--slate); font-size: 14px; margin-bottom: 20px; min-height: 40px; }
   .tier ul { list-style: none; padding: 0; margin: 0 0 24px; display: flex; flex-direction: column; gap: 10px; }
   .tier li { font-size: 14.5px; color: var(--ink); padding-left: 22px; position: relative; }
@@ -555,7 +556,7 @@
         <p>Every unit is the same core board — choose how it's powered and how much you want to build yourself.</p>
       </div>
       <div class="tiers">
-        <div class="tier">
+        <div class="tier" data-sku="setpoint-fixed">
           <div class="badge">Fixed · not yet for sale</div>
           <h3>Setpoint USB</h3>
           <div class="price">$59 <small>est.</small></div>
@@ -574,7 +575,7 @@
           </div>
           <a href="#reserve" class="btn ghost">Reserve</a>
         </div>
-        <div class="tier feature">
+        <div class="tier feature" data-sku="setpoint-portable">
           <div class="badge">Portable · not yet for sale</div>
           <h3>Setpoint Battery</h3>
           <div class="price">$69 <small>est.</small></div>
@@ -593,7 +594,7 @@
           </div>
           <a href="#reserve" class="btn signal">Reserve a unit</a>
         </div>
-        <div class="tier" id="kit">
+        <div class="tier" id="kit" data-sku="diy-kit">
           <div class="badge">Maker · available now</div>
           <h3>DIY Kit</h3>
           <div class="price">$39</div>
@@ -950,5 +951,43 @@
   });
 </script>
 
+<script>
+/* Live offer and launch switch for the pricing cards.
+   The markup above is the truth until the server says otherwise: the kit card
+   shows $39, the assembled cards say "not yet for sale". GET /api/checkout?sku=
+   (functions/api/checkout.js) reports the founding offer and, once an assembled
+   unit's `available` flag is flipped in _catalog.js, turns its card into a
+   working Buy button. Nothing here can offer a unit the server will not sell. */
+(function () {
+  function dollars(c) { return "$" + (c % 100 ? (c / 100).toFixed(2) : String(c / 100)); }
+  var tiers = document.querySelectorAll("[data-sku]");
+  Array.prototype.forEach.call(tiers, function (tier) {
+    var sku = tier.getAttribute("data-sku");
+    fetch("/api/checkout?sku=" + encodeURIComponent(sku))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (i) {
+        if (!i || !i.ok) return;
+        var price = tier.querySelector(".price"), badge = tier.querySelector(".badge");
+        if (!i.for_sale) return;
+        if (i.founding) {
+          price.innerHTML = dollars(i.founding.unit_amount) + " <s>" + dollars(i.unit_amount) + "</s>";
+          badge.textContent = badge.textContent.split(" · ")[0] + " · founding batch, " + i.founding.left + " left";
+        } else {
+          price.textContent = dollars(i.unit_amount);
+          badge.textContent = badge.textContent.split(" · ")[0] + (i.sold_out ? " · sold out" : " · available now");
+        }
+        if (sku === "diy-kit") return;            /* its button already goes to /buy */
+        var why = tier.querySelector(".tier-why");
+        if (why) why.hidden = true;
+        var btn = tier.querySelector("a.btn");
+        if (btn && !i.sold_out) {
+          btn.href = "/buy?sku=" + encodeURIComponent(sku);
+          btn.textContent = "Buy \u2014 " + dollars(i.unit_amount) + " \u2192";
+        }
+      })
+      .catch(function () { /* keep the static card */ });
+  });
+})();
+</script>
 </body>
 </html>

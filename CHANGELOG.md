@@ -20,6 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   until the FCC SDoC is done. All Tindie links are gone. `tests/test_site_checkout.py`
   holds every printed price to the catalog. The tests also found and fixed a bug before
   release: an explicit quantity of 0 had been treated as 1.
+- **Founding batch and 3-pack pricing.** The first 25 kits sell at $29, counted by
+  the webhook so the offer ends by itself. Three or more kits are $33 each. The
+  price is decided on the server (`priceFor`). The buy page and homepage card show
+  a live countdown from a new public `GET /api/checkout?sku=` lookup.
+- **Assembled units are ready to sell behind one switch.** `/buy?sku=setpoint-fixed`
+  and `setpoint-portable` work. The homepage cards turn into Buy buttons when the
+  catalog flag flips. A test refuses the flip until `docs/compliance/SDOC.md` holds
+  a filled-in SDoC. `docs/ASSEMBLED_LAUNCH.md` has the launch-day steps, the SDoC
+  template and the FCC manual statements; `docs/LAUNCH_EMAILS.md` has the waitlist
+  emails for the kit and for the assembled launch.
 
 - **Probe details from the Devices page.** Each discovered probe's card has a
   **Details** button: the hub fetches the probe's `/status` and shows firmware,

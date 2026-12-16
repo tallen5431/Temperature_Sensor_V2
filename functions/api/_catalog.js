@@ -25,6 +25,13 @@ export const CATALOG = {
     max_qty: 10,
     image: "/product-kit.jpg",
     available: true,
+    // Launch offer: the first `units` kits sold at this price. Sales are counted
+    // by the webhook under the KV key `sold:diy-kit:founding`; an order gets the
+    // founding price only if ALL of it fits in what is left (priceFor below).
+    founding: { unit_amount: 2900, units: 25 },
+    // The "3-pack": three or more kits at the regular price cost this much each
+    // ($99 for three). A rack or closet wants front, back and room readings.
+    volume: { min_qty: 3, unit_amount: 3300 },
   },
   // Assembled units are listed so the code is ready, but they are NOT for sale:
   // a finished radio device needs its FCC Part 15B SDoC first (docs/COMPLIANCE.md).
@@ -52,6 +59,22 @@ export const CATALOG = {
     unavailable_reason: "Assembled units go on sale once FCC Part 15B testing is complete.",
   },
 };
+
+// The unit price for an order of `qty`, and which rule set it:
+//   "founding" — the launch offer, while the whole order fits in what is left
+//   "volume"   — the 3-pack price, for 3 or more at the regular price
+//   "regular"  — everything else
+// `foundingLeft` is null when founding sales are not being counted (no KV), in
+// which case the founding price is NOT offered: an uncounted offer could never end.
+export function priceFor(item, qty, foundingLeft) {
+  if (item.founding && foundingLeft !== null && foundingLeft !== undefined && qty <= foundingLeft) {
+    return { unit_amount: item.founding.unit_amount, tier: "founding" };
+  }
+  if (item.volume && qty >= item.volume.min_qty) {
+    return { unit_amount: item.volume.unit_amount, tier: "volume" };
+  }
+  return { unit_amount: item.unit_amount, tier: "regular" };
+}
 
 // Shipping for `qty` of one product, in cents.
 export function shippingFor(item, qty) {

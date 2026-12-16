@@ -1,5 +1,7 @@
 // Cloudflare Pages Function — start a Stripe Checkout for a catalog product
-// Route: /api/checkout   POST { sku, quantity } → { url }   ·   GET ?token= → order export
+// Route: /api/checkout   POST { sku, quantity } → { url }
+//                        GET ?sku=…   → public price + availability (the pages read this)
+//                        GET ?token=… → order export
 //
 //   STRIPE_SECRET_KEY  secret (required)  — sk_live_… (or sk_test_… while testing)
 //   STRIPE_AUTOMATIC_TAX var (optional)   — "1" once Stripe Tax is set up in the dashboard
@@ -14,7 +16,7 @@
 // and checkout refuses once it reaches zero; stripe-webhook.js counts sales down.
 // No key = no limit. Setup steps are in site/README.md.
 
-import { CATALOG, shippingFor } from "./_catalog.js";
+import { CATALOG, priceFor, shippingFor } from "./_catalog.js";
 import { allowedHostsFor, exportRecords, isAllowedOrigin, json, timingSafeEqual }
   from "./_shared.js";
 
@@ -42,17 +44,18 @@ export function stripeForm(obj, prefix, out) {
 }
 
 // The Checkout Session for `qty` of `item`, as Stripe wants it.
-export function sessionParams(sku, item, qty, origin, env) {
+export function sessionParams(sku, item, qty, origin, env, price) {
   const ship = item.shipping;
+  const p = price || { unit_amount: item.unit_amount, tier: "regular" };
   return {
     mode: "payment",
     line_items: [{
       quantity: qty,
       price_data: {
         currency: "usd",
-        unit_amount: item.unit_amount,
+        unit_amount: p.unit_amount,
         product_data: {
-          name: item.name,
+          name: item.name + (p.tier === "founding" ? " — founding batch" : ""),
           description: item.description,
           ...(item.image ? { images: [origin + item.image] } : {}),
         },
@@ -75,8 +78,8 @@ export function sessionParams(sku, item, qty, origin, env) {
     phone_number_collection: { enabled: true },
     ...(env.STRIPE_AUTOMATIC_TAX === "1" ? { automatic_tax: { enabled: true } } : {}),
     // The webhook reads these back to know what was bought.
-    metadata: { sku: sku, quantity: String(qty) },
-    payment_intent_data: { metadata: { sku: sku, quantity: String(qty) } },
+    metadata: { sku: sku, quantity: String(qty), tier: p.tier },
+    payment_intent_data: { metadata: { sku: sku, quantity: String(qty), tier: p.tier } },
     success_url: origin + "/order-complete?session={CHECKOUT_SESSION_ID}",
     cancel_url: origin + "/buy?sku=" + encodeURIComponent(sku) + "&cancelled=1",
   };
@@ -102,6 +105,13 @@ export async function stockLeft(env, sku) {
   if (raw === null || raw === undefined || raw === "") return null;
   const n = parseInt(raw, 10);
   return Number.isFinite(n) ? n : null;
+}
+
+// Founding-price units still unsold, or null when they are not being counted.
+export async function foundingLeft(env, sku, item) {
+  if (!item.founding || !env.WAITLIST) return null;
+  const sold = parseInt((await env.WAITLIST.get(`sold:${sku}:founding`)) || "0", 10);
+  return Math.max(0, item.founding.units - (Number.isFinite(sold) ? sold : 0));
 }
 
 // POST /api/checkout  { sku, quantity }
@@ -137,6 +147,7 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, error: left <= 0 ? "sold_out" : "not_enough_stock", left: Math.max(0, left) }, 409);
   }
 
+  const price = priceFor(item, qty, await foundingLeft(env, sku, item));
   const origin = new URL(request.url).origin;
   let res;
   try {
@@ -144,7 +155,7 @@ export async function onRequestPost({ request, env }) {
       method: "POST",
       headers: { authorization: "Bearer " + env.STRIPE_SECRET_KEY,
                  "content-type": "application/x-www-form-urlencoded" },
-      body: stripeForm(sessionParams(sku, item, qty, origin, env)).toString(),
+      body: stripeForm(sessionParams(sku, item, qty, origin, env, price)).toString(),
     });
   } catch (e) {
     console.error("checkout: Stripe unreachable", e);
@@ -159,10 +170,40 @@ export async function onRequestPost({ request, env }) {
   return json({ ok: true, url: body.url });
 }
 
+// What a page may show about a product: prices, offer and stock, never orders.
+export async function productInfo(env, sku) {
+  const item = Object.prototype.hasOwnProperty.call(CATALOG, sku) ? CATALOG[sku] : null;
+  if (!item) return null;
+  const left = await foundingLeft(env, sku, item);
+  const stock = await stockLeft(env, sku);
+  return {
+    ok: true, sku: sku, name: item.name,
+    available: Boolean(item.available) && (stock === null || stock > 0),
+    for_sale: Boolean(item.available),
+    unavailable_reason: item.available ? "" : (item.unavailable_reason || ""),
+    sold_out: Boolean(item.available) && stock !== null && stock <= 0,
+    unit_amount: item.unit_amount,
+    founding: item.founding && left !== null && left > 0
+      ? { unit_amount: item.founding.unit_amount, left: left, of: item.founding.units } : null,
+    volume: item.volume || null,
+    shipping: { first: item.shipping.first, each_additional: item.shipping.each_additional },
+    max_qty: item.max_qty,
+  };
+}
+
+// GET /api/checkout?sku=…  → productInfo (public; short browser cache)
 // GET /api/checkout?token=…[&cursor=…] → recorded orders, newest first.
 export async function onRequestGet({ request, env }) {
-  if (!env.WAITLIST_TOKEN) return new Response("Method Not Allowed", { status: 405 });
   const url = new URL(request.url);
+  const sku = url.searchParams.get("sku");
+  if (sku !== null && !url.searchParams.has("token")) {
+    const info = await productInfo(env, sku);
+    if (!info) return json({ ok: false, error: "unknown_product" }, 404);
+    const res = json(info);
+    res.headers.set("cache-control", "public, max-age=30");
+    return res;
+  }
+  if (!env.WAITLIST_TOKEN) return new Response("Method Not Allowed", { status: 405 });
   if (!timingSafeEqual(url.searchParams.get("token") || "", env.WAITLIST_TOKEN)) {
     return new Response("Forbidden", { status: 403 });
   }

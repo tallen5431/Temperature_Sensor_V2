@@ -279,14 +279,28 @@ landing in spam.
 **Reading orders:** `GET /api/checkout?token=…` (the `WAITLIST_TOKEN`) returns recorded
 orders, newest first. Stripe's Dashboard has the same and more.
 
+**Offers.** The kit has a **founding price** ($29 for the first 25, counted by the
+webhook under `sold:diy-kit:founding`; the offer ends by itself) and a **3-pack price**
+($33 each for 3 or more). Both live in `_catalog.js` (`founding`, `volume`). Reset or
+extend the founding batch by editing that KV key or the catalog's `units`.
+
+**What the pages show is asked of the server.** `GET /api/checkout?sku=<sku>` returns
+the price, the founding units left, stock and whether the product is for sale. `buy.html`
+and the homepage pricing cards read it, so the founding countdown is live. The static
+HTML ($39, "not yet for sale") is what shows if that request fails.
+
 **Assembled units** are in the catalog with `available: false`; checkout refuses them
-(409) until the FCC SDoC is done. Flip the flag and add their buy buttons then.
+(409). Launch is one flag per product, gated by a test that requires the signed SDoC
+record. The steps are in [`docs/ASSEMBLED_LAUNCH.md`](../docs/ASSEMBLED_LAUNCH.md). The
+homepage cards turn into Buy buttons by themselves when the flag flips.
 
 ## Keep in sync by hand
 
 Some facts must match the rest of the repo and the live listing when they change:
 
-- **DIY kit price** — currently **$39** + $6 shipping ($2 each extra). It lives in
+- **DIY kit price** — currently **$39** + $6 shipping ($2 each extra); founding $29
+  for the first 25, and $33 each for 3 or more. These also appear in
+  `docs/LAUNCH_EMAILS.md`. It lives in
   `functions/api/_catalog.js`, which is what Stripe charges; `buy.html` and the pages
   print it. `tests/test_site_checkout.py` fails if they disagree.
 - **Battery life** — currently "weeks" pending bench testing; raise only once the

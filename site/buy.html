@@ -49,6 +49,8 @@
   h1 { margin:0 0 10px; font-size:clamp(26px,4vw,36px); letter-spacing:-0.02em; line-height:1.2; }
   .price { font-size:32px; font-weight:750; margin:6px 0 2px; }
   .ship { color:var(--slate); font-size:14.5px; margin:0 0 18px; }
+  .price s { color:var(--faint); font-size:20px; font-weight:500; margin-left:8px; }
+  .offer { margin:4px 0 6px; font-size:14.5px; font-weight:600; color:var(--signal); }
   ul { padding-left:20px; margin:0 0 20px; }
   li { margin:3px 0; }
   .buyrow { display:flex; gap:12px; align-items:end; flex-wrap:wrap; margin:6px 0 10px; }
@@ -76,15 +78,16 @@
 <main>
   <section class="product">
     <div class="shot">
-      <img src="/product-kit.jpg" width="991" height="1000" alt="A built Setpoint kit: the carrier board with its ESP32-C3 and TP4056 charger, the waterproof stainless DS18B20 probe, and an 18650 cell in its holder.">
+      <img id="pImg" src="/product-kit.jpg" width="991" height="1000" alt="A built Setpoint kit: the carrier board with its ESP32-C3 and TP4056 charger, the waterproof stainless DS18B20 probe, and an 18650 cell in its holder.">
     </div>
     <div>
-      <p class="eyebrow">DIY kit · in stock</p>
-      <h1>Setpoint DIY Kit</h1>
-      <p>A Wi-Fi temperature monitor that reports to a free app on your own computer. No cloud, no account, no subscription.</p>
-      <div class="price">$39</div>
+      <p class="eyebrow" id="pEyebrow">DIY kit · in stock</p>
+      <h1 id="pName">Setpoint DIY Kit</h1>
+      <p id="pLede">A Wi-Fi temperature monitor that reports to a free app on your own computer. No cloud, no account, no subscription.</p>
+      <div class="price" id="pPrice">$39</div>
+      <p class="offer" id="pOffer" hidden></p>
       <p class="ship">+ $6 tracked US shipping ($2 for each extra kit in the same box)</p>
-      <ul>
+      <ul id="pList">
         <li>Carrier board, ESP32-C3, TP4056 charger, switch and headers</li>
         <li>Waterproof stainless DS18B20 probe, pre-terminated</li>
         <li>USB-C data cable and a printed quick-start card</li>
@@ -105,7 +108,7 @@
       <p class="total" id="total">Total $45 including shipping, plus any sales tax.</p>
       <p class="msg" id="msg" role="status" aria-live="polite"></p>
       <noscript><p class="msg err">Checkout needs JavaScript. Email <a href="mailto:support@datumlaboratories.com">support@datumlaboratories.com</a> and I'll send you a payment link.</p></noscript>
-      <p class="fine">Payment is handled by Stripe; your card details never reach this site. Kits ship within 3–5 business days.
+      <p class="fine">Payment is handled by Stripe; your card details never reach this site. Orders ship within 3–5 business days.
         Build guide and browser flasher: <a href="https://setpoint.datumlaboratories.com">setpoint.datumlaboratories.com</a>.
         Questions? <a href="mailto:support@datumlaboratories.com">support@datumlaboratories.com</a></p>
     </div>
@@ -118,22 +121,99 @@
 
 <script>
 (function () {
-  // Display only: the server charges from its own catalog (functions/api/_catalog.js).
+  // Display only: the server charges from its own catalog (functions/api/_catalog.js)
+  // and says what is on sale through GET /api/checkout?sku=…. These are the kit's
+  // regular numbers, used until that answer arrives or if it never does.
   var UNIT = 39, SHIP_FIRST = 6, SHIP_EACH = 2;
-  var qty = document.getElementById("qty"), btn = document.getElementById("buyBtn");
-  var msg = document.getElementById("msg"), total = document.getElementById("total");
+  var info = null;
+  var $ = function (id) { return document.getElementById(id); };
+  var qty = $("qty"), btn = $("buyBtn"), msg = $("msg"), total = $("total");
   var params = new URLSearchParams(location.search);
   var sku = params.get("sku") || "diy-kit";
 
+  // What the page says about each product. Prices are NOT here: they come from the server.
+  var PRODUCTS = {
+    "setpoint-fixed": {
+      eyebrow: "Assembled · USB powered", name: "Setpoint USB",
+      lede: "Assembled, flashed and tested. Plug it into USB power, join your Wi-Fi, and it appears on the free dashboard on your own computer. No cloud, no account, no subscription.",
+      list: ["Assembled and tested board, ready to use", "Waterproof stainless temperature probe",
+             "USB-C powered, runs indefinitely", "Enclosure and mounting",
+             "Free hub software for Windows, macOS or Linux"],
+      alt: "The Setpoint board and waterproof probe. The assembled unit ships built, flashed and tested, in its enclosure."
+    },
+    "setpoint-portable": {
+      eyebrow: "Assembled · battery", name: "Setpoint Battery",
+      lede: "Assembled, flashed and tested, with a protected 18650 installed. Put it anywhere in Wi-Fi range; it reports to the free dashboard on your own computer. No cloud, no account, no subscription.",
+      list: ["Everything in Setpoint USB, plus:", "Protected 18650 cell installed",
+             "Deep-sleep battery firmware", "Recharge over USB-C"],
+      alt: "The Setpoint board, probe and 18650 cell. The assembled unit ships built, flashed and tested, in its enclosure."
+    }
+  };
+  var copy = PRODUCTS[sku];
+  if (copy) {
+    $("pEyebrow").textContent = copy.eyebrow;
+    $("pName").textContent = copy.name;
+    $("pLede").textContent = copy.lede;
+    $("pImg").alt = copy.alt;
+    var ul = $("pList"); ul.textContent = "";
+    copy.list.forEach(function (t) { var li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+    document.title = copy.name + " — Datum Labs";
+  }
+
+  function dollars(c) { return "$" + (c % 100 ? (c / 100).toFixed(2) : String(c / 100)); }
+  // Mirrors priceFor() in _catalog.js, for the running total only.
+  function unitFor(n) {
+    if (!info) return UNIT * 100;
+    if (info.founding && n <= info.founding.left) return info.founding.unit_amount;
+    if (info.volume && n >= info.volume.min_qty) return info.volume.unit_amount;
+    return info.unit_amount;
+  }
   function show(text, isErr) { msg.textContent = text; msg.className = "msg" + (isErr ? " err" : ""); }
   function retotal() {
     var n = parseInt(qty.value, 10) || 1;
-    total.textContent = "Total $" + (UNIT * n + SHIP_FIRST + SHIP_EACH * (n - 1)) +
+    var first = info ? info.shipping.first : SHIP_FIRST * 100, each = info ? info.shipping.each_additional : SHIP_EACH * 100;
+    total.textContent = "Total " + dollars(unitFor(n) * n + first + each * (n - 1)) +
       " including shipping, plus any sales tax.";
   }
   qty.addEventListener("change", retotal);
   retotal();
   if (params.get("cancelled")) show("Checkout cancelled — nothing was charged.", false);
+
+  function render() {
+    var price = $("pPrice"), offer = $("pOffer");
+    var lines = [];
+    if (info.founding) {
+      price.innerHTML = dollars(info.founding.unit_amount) + " <s>" + dollars(info.unit_amount) + "</s>";
+      lines.push("Founding batch: " + info.founding.left + " of " + info.founding.of + " left at " +
+                 dollars(info.founding.unit_amount) + ".");
+    } else {
+      price.textContent = dollars(info.unit_amount);
+    }
+    if (info.volume) {
+      lines.push(info.volume.min_qty + " or more: " + dollars(info.volume.unit_amount) + " each (" +
+                 dollars(info.volume.unit_amount * info.volume.min_qty) + " for " + info.volume.min_qty + ").");
+    }
+    offer.textContent = lines.join(" ");
+    offer.hidden = !lines.length;
+    if (!info.for_sale) {
+      $("pEyebrow").textContent = (copy ? copy.eyebrow.split(" · ")[0] + " · " : "") + "not yet for sale";
+      btn.disabled = true; btn.textContent = "Not on sale yet";
+      show(info.unavailable_reason + " Join the list on the homepage and you'll hear the day it is.", true);
+    } else if (info.sold_out) {
+      btn.disabled = true; btn.textContent = "Sold out";
+      show("This batch is sold out. Email support@datumlaboratories.com to hear when the next one is ready.", true);
+    }
+    var max = Math.min(info.max_qty, 20);
+    if (qty.options.length !== max) {
+      qty.textContent = "";
+      for (var i = 1; i <= max; i++) { var o = document.createElement("option"); o.textContent = i; qty.appendChild(o); }
+    }
+    retotal();
+  }
+  fetch("/api/checkout?sku=" + encodeURIComponent(sku))
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (d) { if (d && d.ok) { info = d; render(); } })
+    .catch(function () { /* keep the static kit price */ });
 
   var MESSAGES = {
     sold_out: "This batch is sold out. Email support@datumlaboratories.com to hear when the next one is ready.",
