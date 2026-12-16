@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Website: businesses can request a free trial unit in one step.** `/pilot` has a
+  short form (business, email, what to monitor, how many units, location) that posts
+  to the new `/api/trial` and emails each request to you with reply-to set to the
+  business; an email link stays beside it as a fallback. The homepage's assembled
+  cards ("Business? Borrow one free for 30 days") and the walk-in cooler page link
+  straight to it. Units are loaned, not sold, until FCC testing is done.
 - **Website: the DIY kit sells on datumlaboratories.com through Stripe.** Every buy
   button now goes to `/buy`, which starts a Stripe Checkout built on the server from
   `functions/api/_catalog.js`, so the price can't be changed from the browser. A signed

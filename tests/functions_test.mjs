@@ -21,6 +21,8 @@ import { onRequestPost as checkoutPost, onRequestGet as checkoutGet, stripeForm 
 import { onRequestPost as webhookPost, verifyStripeSignature }
   from "../functions/api/stripe-webhook.js";
 import { CATALOG, shippingFor, priceFor } from "../functions/api/_catalog.js";
+import { onRequestPost as trialPost, onRequestGet as trialGet }
+  from "../functions/api/trial.js";
 
 let failures = 0;
 function check(name, cond, detail) {
@@ -537,6 +539,58 @@ const paidSession = {
 
   check("signature check rejects a tampered body",
     !(await verifyStripeSignature('{"x":2}', await sign('{"x":1}', "s", 100), "s", 100)));
+  globalThis.fetch = realFetch;
+}
+
+// ── trial requests: stored AND emailed, so a lead can't sit unseen in KV ───
+console.log("trial");
+{
+  const url = "https://datumlaboratories.com/api/trial";
+  const calls = fakeFetch(() => new Response("{}", { status: 200 }));
+  const env = { WAITLIST: new FakeKV(), RESEND_API_KEY: "re_x", QUOTE_NOTIFY_TO: "owner@x.co", WAITLIST_TOKEN: "t" };
+  const good = { business: "Joe's <Diner>", name: "Joe", email: "joe@diner.co", use: "walk-in", units: "3",
+                 location: "Macon, GA", message: "Compressor died in July" };
+
+  let r = await trialPost({ request: req(url, { body: good }), env });
+  let j = await parse(r);
+  check("trial request stored and emailed", r.status === 200 && j.stored && j.emailed, JSON.stringify(j));
+  const mail = JSON.parse(calls.at(-1).init.body);
+  await eq("email goes to the owner", mail.to[0], "owner@x.co");
+  await eq("reply goes straight to the business", mail.reply_to, "joe@diner.co");
+  await eq("subject names business and units", mail.subject, "Trial request — Joe's <Diner> (3 units)");
+  check("email body is escaped", mail.html.includes("Joe&#39;s &lt;Diner&gt;") && !mail.html.includes("<Diner>"));
+
+  r = await trialPost({ request: req(url, { body: good }), env });
+  await eq("repeat within a minute -> 429", r.status, 429);
+
+  const puts = env.WAITLIST.puts, sent = calls.length;
+  r = await trialPost({ request: req(url, { body: { ...good, email: "bot@x.co", website: "http://spam" } }), env });
+  check("honeypot: ok, nothing stored or sent", r.status === 200 && env.WAITLIST.puts === puts && calls.length === sent);
+
+  r = await trialPost({ request: req(url, { body: { ...good, email: "a@b.co", business: "" } }), env });
+  await eq("business required", r.status, 422);
+  r = await trialPost({ request: req(url, { body: { ...good, email: "nope" } }), env });
+  await eq("bad email -> 422", r.status, 422);
+  r = await trialPost({ request: req(url, { body: good, origin: "https://evil.example" }), env });
+  await eq("foreign origin -> 403", r.status, 403);
+
+  r = await trialPost({ request: req(url, { body: { ...good, email: "u@v.co", use: "<script>" } }), env });
+  const stored = [...env.WAITLIST.store.entries()].filter(([k]) => k.startsWith("trial:")).map(([, v]) => JSON.parse(v.value));
+  check("unknown use falls back to other", stored.some((x) => x.email === "u@v.co" && x.use === "other"));
+
+  r = await trialGet({ request: new Request(url + "?token=t"), env });
+  j = await parse(r);
+  await eq("export lists stored requests", j.count, 2);
+  r = await trialGet({ request: new Request(url + "?token=wrong"), env });
+  await eq("export needs the token", r.status, 403);
+
+  // Email works even without KV; with neither, the visitor is told to email.
+  r = await trialPost({ request: req(url, { body: good }), env: { RESEND_API_KEY: "re_x", TRIAL_NOTIFY_TO: "t@x.co" } });
+  j = await parse(r);
+  check("no KV but emailed -> ok", r.status === 200 && j.emailed && !j.stored);
+  await eq("TRIAL_NOTIFY_TO is used when set", JSON.parse(calls.at(-1).init.body).to[0], "t@x.co");
+  r = await trialPost({ request: req(url, { body: good }), env: {} });
+  await eq("nowhere to deliver -> 503", r.status, 503);
   globalThis.fetch = realFetch;
 }
 

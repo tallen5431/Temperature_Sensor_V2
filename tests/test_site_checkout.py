@@ -163,3 +163,16 @@ def test_launch_emails_quote_the_catalog_prices():
     assert f"${SHIP_FIRST // 100}" in emails
     for sku in ("setpoint-fixed", "setpoint-portable"):
         assert f"${_unit_cents(sku) // 100}:" in emails, f"email B shows another price for {sku}"
+
+def test_trial_form_is_wired_and_reachable():
+    """Businesses must be able to ask for a free loaner in one step, and every
+    request must reach the owner by email (contact.js only stores to KV)."""
+    pilot = (SITE / "pilot.html").read_text(encoding="utf-8")
+    assert 'id="trialForm"' in pilot and 'fetch("/api/trial"' in pilot
+    for field in ("business", "email", "use", "units", "website"):
+        assert f'name="{field}"' in pilot, field
+    assert "mailto:" in pilot, "keep an email fallback beside the form"
+    fn = (REPO / "functions" / "api" / "trial.js").read_text(encoding="utf-8")
+    assert "sendEmail(" in fn
+    for page in ("index.html", "walk-in-cooler.html"):
+        assert 'href="/pilot#book"' in (SITE / page).read_text(encoding="utf-8"), page

@@ -323,6 +323,18 @@
   .bigcta { background:var(--signal-soft); border:1px solid var(--signal);
             border-radius:10px; padding:30px 28px; }
   .bigcta h2 { margin-bottom:10px; }
+  .trial-form { margin-top:22px; text-align:left; }
+  .tf-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px 18px; }
+  .tf-grid label { display:flex; flex-direction:column; gap:6px; font-size:14px; font-weight:600; color:var(--ink); }
+  .tf-grid .tf-wide { grid-column:1 / -1; }
+  .tf-grid input, .tf-grid select, .tf-grid textarea { font:inherit; font-weight:400; font-size:16px; color:var(--ink);
+    background:var(--surface); border:1px solid var(--line-strong); border-radius:6px; padding:10px 12px; width:100%; }
+  .tf-grid input:focus-visible, .tf-grid select:focus-visible, .tf-grid textarea:focus-visible { outline:2px solid var(--signal); outline-offset:1px; }
+  .tf-trap { position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
+  .trial-form .cta-row { margin-top:18px; }
+  .tf-msg { margin-top:12px; min-height:1.4em; font-weight:600; }
+  .tf-msg.ok { color:var(--ok); } .tf-msg.err { color:var(--alert); }
+  @media (max-width:640px) { .tf-grid { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
@@ -345,7 +357,7 @@
       <a href="/about">About</a>
       <a href="https://setpoint.datumlaboratories.com">Setup</a>
       <a href="/services">Datum Labs</a>
-      <a href="#book" class="btn ghost" style="padding:8px 14px;">Book the pilot</a>
+      <a href="#book" class="btn ghost" style="padding:8px 14px;">Free trial</a>
     </nav>
     <details class="mobile-nav">
       <summary aria-label="Open menu">☰</summary>
@@ -359,7 +371,7 @@
         <a href="/about">About</a>
         <a href="https://setpoint.datumlaboratories.com">Setup</a>
         <a href="/services">Datum Labs</a>
-        <a href="#book" class="cta">Book the pilot &rarr;</a>
+        <a href="#book" class="cta">Request a free trial &rarr;</a>
       </nav>
     </details>
   </div>
@@ -373,7 +385,7 @@
       <h1 style="max-width:15em;">We'll watch your walk-in for 30 days. Free.</h1>
       <p class="lede">A compressor that dies at 2&nbsp;a.m. isn't found until the morning open, and by then the load is gone. We install temperature monitoring on your coolers and freezers, you get alerts the moment something drifts out of range, and after 30 days you tell us whether it earned its place. If it didn't, we pull it out and that's that.</p>
       <div class="cta-row">
-        <a href="mailto:thomas.allen@datumlaboratories.com?subject=Walk-in%20monitoring%20pilot&amp;body=Hi%20Thomas%2C%0A%0AI%27d%20like%20to%20talk%20about%20the%2030-day%20pilot.%0A%0ARestaurant%3A%20%0ANumber%20of%20coolers%2Ffreezers%20to%20cover%3A%20%0ABest%20time%20to%20reach%20me%3A%20%0A" class="btn signal">Book the pilot &rarr;</a>
+        <a href="#book" class="btn signal">Request a free trial &rarr;</a>
         <a href="/roi-calculator" class="btn ghost">What would one failure cost?</a>
       </div>
       <div class="trust">
@@ -492,12 +504,38 @@
   <section>
     <div class="wrap">
       <div class="bigcta" id="book">
-        <p class="eyebrow">Book it</p>
+        <p class="eyebrow">Request a free trial</p>
         <h2>Two coolers or twenty &mdash; same offer.</h2>
-        <p class="lede" style="max-width:40em;">Tell me how many units you want covered and when suits for a 15-minute call. I run these one kitchen at a time, so there are a limited number of pilot slots.</p>
-        <div class="cta-row">
-          <a href="mailto:thomas.allen@datumlaboratories.com?subject=Walk-in%20monitoring%20pilot&amp;body=Hi%20Thomas%2C%0A%0AI%27d%20like%20to%20talk%20about%20the%2030-day%20pilot.%0A%0ARestaurant%3A%20%0ANumber%20of%20coolers%2Ffreezers%20to%20cover%3A%20%0ABest%20time%20to%20reach%20me%3A%20%0A" class="btn signal">Email to book &rarr;</a>
-        </div>
+        <p class="lede" style="max-width:40em;">Tell me what you want watched and I'll reply within one business day to set up a 15-minute call. The units are a free 30-day loaner: no cost, no card, no contract, and they come back at the end. Restaurants, labs, pharmacies, server rooms &mdash; anywhere a temperature matters.</p>
+        <form class="trial-form" id="trialForm" novalidate>
+          <div class="tf-grid">
+            <label>Business name *<input name="business" required maxlength="160" autocomplete="organization"></label>
+            <label>Your name<input name="name" maxlength="120" autocomplete="name"></label>
+            <label>Email *<input name="email" type="email" required maxlength="254" autocomplete="email"></label>
+            <label>Phone (optional)<input name="phone" type="tel" maxlength="40" autocomplete="tel"></label>
+            <label>What should it watch?
+              <select name="use">
+                <option value="walk-in">Walk-in cooler</option>
+                <option value="freezer">Freezer</option>
+                <option value="fridge">Reach-in fridge</option>
+                <option value="server-room">Server or network room</option>
+                <option value="lab">Lab or sample storage</option>
+                <option value="pharmacy">Pharmacy or vaccine fridge</option>
+                <option value="greenhouse">Greenhouse or grow room</option>
+                <option value="other">Something else</option>
+              </select>
+            </label>
+            <label>How many units?<input name="units" inputmode="numeric" maxlength="20" placeholder="e.g. 3"></label>
+            <label class="tf-wide">City / state<input name="location" maxlength="120" autocomplete="address-level2"></label>
+            <label class="tf-wide">Anything else? (optional)<textarea name="message" rows="3" maxlength="2000" placeholder="Best time to call, what went wrong last time, Wi-Fi situation&hellip;"></textarea></label>
+            <label class="tf-trap" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
+          </div>
+          <div class="cta-row">
+            <button type="submit" class="btn signal" id="trialBtn">Request my free trial &rarr;</button>
+            <a href="mailto:thomas.allen@datumlaboratories.com?subject=Walk-in%20monitoring%20pilot&amp;body=Hi%20Thomas%2C%0A%0AI%27d%20like%20to%20talk%20about%20the%2030-day%20pilot.%0A%0ARestaurant%3A%20%0ANumber%20of%20coolers%2Ffreezers%20to%20cover%3A%20%0ABest%20time%20to%20reach%20me%3A%20%0A" class="btn ghost">Or email me directly</a>
+          </div>
+          <p class="tf-msg" id="trialMsg" role="status" aria-live="polite"></p>
+        </form>
       </div>
     </div>
   </section>
@@ -522,5 +560,29 @@
   </div>
 </footer>
 
+<script>
+(function () {
+  var f = document.getElementById("trialForm"); if (!f) return;
+  var btn = document.getElementById("trialBtn"), msg = document.getElementById("trialMsg");
+  var MAIL = "thomas.allen@datumlaboratories.com";
+  function say(t, ok) { msg.textContent = t; msg.className = "tf-msg " + (ok ? "ok" : "err"); }
+  f.addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (!f.business.value.trim()) { say("Please add your business name."); f.business.focus(); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.value.trim())) { say("Please check your email address."); f.email.focus(); return; }
+    var data = {}; new FormData(f).forEach(function (v, k) { data[k] = String(v).trim(); });
+    btn.disabled = true; say("Sending\u2026", true);
+    fetch("/api/trial", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) })
+      .then(function (r) { return r.json().then(function (j) { return { status: r.status, j: j }; }); })
+      .then(function (res) {
+        if (res.j && res.j.ok) { f.reset(); say("Got it \u2014 I'll reply within one business day. Thanks!", true); return; }
+        btn.disabled = false;
+        if (res.status === 429) say("Already received \u2014 give it a minute before sending again.");
+        else say("That didn't go through. Please email " + MAIL + " instead.");
+      })
+      .catch(function () { btn.disabled = false; say("That didn't go through. Please email " + MAIL + " instead."); });
+  });
+})();
+</script>
 </body>
 </html>

@@ -121,6 +121,14 @@ setup in the Cloudflare dashboard:
 `/api/contact` ([`functions/api/contact.js`](../functions/api/contact.js)) reuses the
 same binding and token under a `contact:` prefix, so there is nothing extra to set up.
 
+`/api/trial` ([`functions/api/trial.js`](../functions/api/trial.js)) takes the free-trial
+(loaner pilot) form on `/pilot#book`. It stores under `trial:` in the same binding **and
+emails each request** to `TRIAL_NOTIFY_TO` (falls back to `QUOTE_NOTIFY_TO`) with
+reply-to set to the business, so a lead never waits on a KV export. Export with
+`/api/trial?token=…`. If neither KV nor email is configured, the form tells the
+visitor to email instead of pretending it went through. Pilot units are loaned,
+never sold or leased, until the FCC SDoC exists (rule 1).
+
 ### Two things about these endpoints that are easy to get wrong
 
 **Records go in KV *metadata*, not just the value.** A Worker invocation is capped
@@ -139,7 +147,7 @@ endpoints reject foreign origins and carry a honeypot field, which stops
 drive-by bots — but an `Origin` header is trivially forged, so that is a filter,
 not a control. The real protection is a **WAF rate-limiting rule**: Security →
 WAF → Rate limiting rules → match `http.request.uri.path in {"/api/waitlist"
-"/api/contact" "/api/quote"}`, something like 5 requests per minute per IP,
+"/api/contact" "/api/quote" "/api/trial"}`, something like 5 requests per minute per IP,
 action Block. Worth doing, because free-tier KV allows **1,000 writes/day**: once
 that is gone, real submissions start returning `store_failed` and the only
 symptom is that the list quietly stops growing.
@@ -249,6 +257,7 @@ work, see [`docs/QUOTE_TEMPLATE.md`](../docs/QUOTE_TEMPLATE.md)) trigger an emai
 | `STRIPE_SECRET_KEY` | secret | **required** | `sk_test_…` while testing, then `sk_live_…` |
 | `STRIPE_WEBHOOK_SECRET` | secret | **required** | `whsec_…` for the endpoint below |
 | `ORDER_NOTIFY_TO` | var | recommended | Where order and invoice-paid emails go (falls back to `QUOTE_NOTIFY_TO`) |
+| `TRIAL_NOTIFY_TO` | var | optional | Where free-trial requests go (falls back to `QUOTE_NOTIFY_TO`) |
 | `ORDER_FROM` | var | optional | From address (falls back to `QUOTE_FROM`); must be a Resend-verified domain |
 | `STRIPE_AUTOMATIC_TAX` | var | optional | `1` once Stripe Tax is configured in the Dashboard |
 | `RESEND_API_KEY` | secret | already set for quotes | Sends the order email |
