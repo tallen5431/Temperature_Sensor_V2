@@ -97,6 +97,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Store (before taking real money):** open checkouts now hold their units for their
+  31-minute life, so many tabs can't oversell stock or the founding price; the webhook
+  resumes a half-finished order on Stripe's retry (and retries a failed order email)
+  instead of answering "duplicate"; test-mode purchases are kept apart and never touch
+  the real counts; Payment Link payments are emailed as payments, not kit orders; a full
+  refund returns its units; quotes are saved before emailing, and an oversized CamScan
+  job goes to R2 instead of breaking the email; the forms' hidden spam traps no longer
+  use names browser autofill fills in (which silently dropped real leads); and the buy
+  button works again after pressing Back from Stripe.
+- **Hub:** readings with no timestamp were silently dropped when a probe drained its
+  buffer in quick chunks; a backlog excursion ending exactly at a sweep boundary was
+  never reported; live alerts stopped for an hour at the autumn DST change; a database
+  error in the offline check could swallow a breach alert; restoring cleared limits
+  reported unmonitored readings as "missed"; "provision all" and the Devices page could
+  re-resolve a probe name to an off-LAN address and send it the device token; the
+  heartbeat URL was returned unredacted by `/api/config`.
+- **Dashboard:** the phone navbar collapses behind a menu button (it filled a third of
+  the screen); Settings no longer shows saved webhook and check-in URLs (blank keeps
+  them); the head-office token shown is the one the hub enforces (`SERVER_TOKEN`); the
+  first-run card points to where the token really is; °F limits no longer drift on save
+  (40 → 39.99); Min/Max times show the day on multi-day views; the export dialog says
+  blank dates export the full history, which is what it does.
 - **The setup site's "Store" link still went to Tindie.** It now goes to
   datumlaboratories.com/buy, and the no-Tindie test covers `web/` too.
 - **`/policies` now matches `docs/RETURNS.md` and `docs/WARRANTY.md`.** It had promised

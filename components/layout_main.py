@@ -83,7 +83,10 @@ NAVBAR = dbc.Navbar(
             ], align="center", className="g-0"),
             href="/", style={"textDecoration": "none"},
         ),
-        dbc.Nav([
+        # On phones the links collapse behind a menu button: stacked open, the
+        # sticky bar took ~a third of an iPhone screen on every page.
+        dbc.NavbarToggler(id="navbar-toggler", n_clicks=0),
+        dbc.Collapse(dbc.Nav([
             dbc.NavItem(dbc.NavLink("Dashboard", href="/", active="exact")),
             dbc.NavItem(dbc.NavLink("Devices", href="/devices", active="exact")),
             dbc.NavItem(dbc.NavLink("Settings", href="/settings", active="exact")),
@@ -92,8 +95,8 @@ NAVBAR = dbc.Navbar(
                                    size="sm", className="ms-2",
                                    title="Open this dashboard on your phone")),
             dbc.NavItem(dbc.Button("Help", id="help-open", color="info", size="sm", className="ms-2")),
-        ], className="ms-auto", navbar=True),
-    ]), color="dark", dark=True, sticky="top",
+        ], className="ms-auto", navbar=True), id="navbar-collapse", is_open=False, navbar=True),
+    ]), color="dark", dark=True, sticky="top", expand="md",
 )
 
 FOOTER = html.Footer(
@@ -147,13 +150,31 @@ def register_footer_callbacks(app, finder, cfg, db):
             return "Status: unknown", "text-muted fw-bold"
 
 
+def register_navbar_callbacks(app):
+    from dash import Input, Output, State, ctx
+
+    @app.callback(
+        Output("navbar-collapse", "is_open"),
+        Input("navbar-toggler", "n_clicks"),
+        Input("url", "pathname"),
+        State("navbar-collapse", "is_open"),
+        prevent_initial_call=True,
+    )
+    def _toggle_navbar(_n, _path, is_open):
+        # Toggle on the button; close after navigating so the page is visible.
+        if ctx.triggered_id == "navbar-toggler":
+            return not is_open
+        return False
+
+
 def register_all_callbacks(app, finder, cfg, db, public_base_func=None, token=""):
+    register_navbar_callbacks(app)
     from components.dashboard_view import register_dashboard_callbacks
     register_dashboard_callbacks(app, finder, cfg, db,
                                  public_base_func=public_base_func, token=token)
     register_devices_callbacks(app, finder, cfg, db, public_base_func=public_base_func, token=token)
     register_diagnostics_callbacks(app, finder, cfg, db, public_base_func=public_base_func)
     register_setup_helper_callbacks(app)
-    register_settings_callbacks(app, cfg, public_base_func=public_base_func)
+    register_settings_callbacks(app, cfg, public_base_func=public_base_func, token=token)
     register_footer_callbacks(app, finder, cfg, db)
     register_phone_callbacks(app, cfg, public_base_func=public_base_func)

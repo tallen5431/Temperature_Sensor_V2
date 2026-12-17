@@ -33,12 +33,16 @@ def _unit_symbol(unit):
 
 def temp_c_to_unit(temp_c, unit):
     """Convert an absolute Celsius temperature to ``unit`` for display."""
-    return units.to_unit(temp_c, unit, ndigits=2)
+    v = units.to_unit(temp_c, unit, ndigits=2)
+    return v + 0.0 if isinstance(v, float) else v      # never show "-0.0"
 
 
 def temp_unit_to_c(value, unit):
-    """Convert an absolute temperature entered in ``unit`` back to Celsius."""
-    return units.from_unit(value, unit, ndigits=2)
+    """Convert an absolute temperature entered in ``unit`` back to Celsius.
+
+    Stored to 4 decimals, displayed to 2: storing at 2 made °F limits drift on
+    the round trip (40 °F -> 4.44 °C -> 39.99 °F, 0 °F -> -0.0)."""
+    return units.from_unit(value, unit, ndigits=4)
 
 
 def delta_c_to_unit(delta_c, unit):
@@ -1033,10 +1037,19 @@ def register_devices_callbacks(app, finder, cfg, db=None, public_base_func=None,
                             pid = p['probe_id']
                             host = probe_address(p)
                             port = p['port']
-                            if pid == stored_probe_id and host:
+                            # The same LAN check as /api/provision and the
+                            # auto-provisioner, sending to the address it checked:
+                            # re-resolving a .local name that once answered
+                            # off-LAN could hand the token to anyone.
+                            from core.netaddr import checked_lan_target
+                            target = checked_lan_target(host.rstrip('.')) if host else None
+                            if pid == stored_probe_id and host and target is None:
+                                log.warning('Not pushing settings to %s: %s is not a LAN address',
+                                            pid, host)
+                            if pid == stored_probe_id and target:
                                 base = public_base_func()
                                 ok = provision_probe(
-                                    host.rstrip('.'), port, base,
+                                    target, port, base,
                                     token=token or '',
                                     interval_ms=int(new_interval_sec * 1000),
                                     resolution_bits=new_res_bits,

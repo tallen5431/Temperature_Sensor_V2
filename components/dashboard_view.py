@@ -212,8 +212,8 @@ def _onboarding_card(base_url="", needs_token=False):
                     html.Code(cmd)]
                    + ([html.Br(),
                        html.Small(["Replace ", html.Code("YOUR-DEVICE-TOKEN"),
-                                   " with this hub's token — Settings \u2192 Probes \u2192 "
-                                   "\u201cShow token\u201d."],
+                                   " with this hub's token \u2014 Settings \u2192 Multi-site \u2192 "
+                                   "\u201cHead office: show what my sites need\u201d."],
                                   className="text-muted")] if needs_token else []),
                    className="mb-0 mt-2 small"),
         ],
@@ -308,7 +308,7 @@ ExportModal = dbc.Modal([
                      dbc.Input(id="export-to", type="date")], md=6),
         ], className="g-2"),
         html.Small(id="export-format-hint", className="text-muted d-block mt-2"),
-        html.Small(f"Leave dates blank to export the whole selected range. Dates "
+        html.Small(f"Leave dates blank to export the full history. Dates "
                    f"are in the hub's local time ({_TZ_NAME}).",
                    className="text-muted d-block mt-1"),
     ]),
@@ -387,13 +387,16 @@ def _fmt(temp_c, unit):
     return f"{_convert(temp_c, unit):.1f} {_unit_symbol(unit)}"
 
 
-def _fmt_clock(ts_str, clock_format="24h"):
+def _fmt_clock(ts_str, clock_format="24h", date_if_not_today=False):
     fmt = "%I:%M %p" if clock_format == "12h" else "%H:%M"
     try:
         # format="ISO8601" parses whole-second AND millisecond stamps alike; the
         # default parser infers one format and NaTs the odd precision out.
-        return pd.to_datetime(str(ts_str).rstrip("Z"), format="ISO8601",
-                              errors="coerce").strftime(fmt)
+        t = pd.to_datetime(str(ts_str).rstrip("Z"), format="ISO8601", errors="coerce")
+        # On a week or month view "Min at 03:14" doesn't say which day.
+        if date_if_not_today and t.date() != datetime.date.today():
+            fmt = "%b %d, " + fmt
+        return t.strftime(fmt)
     except Exception:
         return "N/A"
 
@@ -1377,8 +1380,8 @@ def build_dashboard(db, cfg, finder, time_range, temp_unit, focus_probe="all", c
         if filtered_points:
             stat_min = _fmt(stats["min"], temp_unit)
             stat_max = _fmt(stats["max"], temp_unit)
-            stat_min_time = f"at {_fmt_clock(stats['min_ts'], clock_format)}"
-            stat_max_time = f"at {_fmt_clock(stats['max_ts'], clock_format)}"
+            stat_min_time = f"at {_fmt_clock(stats['min_ts'], clock_format, date_if_not_today=True)}"
+            stat_max_time = f"at {_fmt_clock(stats['max_ts'], clock_format, date_if_not_today=True)}"
             # In the overview these are the coldest/hottest reading ANYWHERE, so
             # name the probe — otherwise the operator sees a real number and
             # cannot tell which unit it came from, which is most of its value.

@@ -363,7 +363,9 @@ def build_reliability_config(hb_enabled, hb_url, hb_interval_min, keep_awake,
     """
     from core.heartbeat import DEFAULT_INTERVAL_SEC, MIN_INTERVAL_SEC, valid_heartbeat_url
     existing = existing or {}
-    url = (hb_url or "").strip()
+    # Blank keeps the stored URL: the check-in URL is a credential and the form
+    # no longer shows it (see _load_reliability).
+    url = (hb_url or "").strip() or str((existing.get("heartbeat", {}) or {}).get("url") or "")
     if hb_enabled and not valid_heartbeat_url(url):
         return None, "Enter the check-in URL (it starts with https://) or turn the check-in off."
     try:
@@ -922,7 +924,7 @@ def build_notifications_config(enabled, cooldown_min, recovery, email_enabled, h
                                tls, user, sender, to, webhook_enabled, url, password,
                                offline_alerts=True, existing_password="",
                                daily_summary_enabled=False, daily_summary_hour=8,
-                               flap_grace_min=None):
+                               flap_grace_min=None, existing_webhook_url=""):
     """Turn raw Settings form values into a notifications config dict.
 
     Pure and module-level so it can be unit-tested.  A blank password means
@@ -964,7 +966,10 @@ def build_notifications_config(enabled, cooldown_min, recovery, email_enabled, h
             "from": (sender or "").strip() or account,
             "to": (to or "").strip() or account,
         },
-        "webhook": {"enabled": bool(webhook_enabled), "url": (url or "").strip()},
+        # Blank keeps the stored URL, like the password: Settings never sends a
+        # saved webhook URL (its auth is in the path) back to the browser.
+        "webhook": {"enabled": bool(webhook_enabled),
+                    "url": (url or "").strip() or (existing_webhook_url or "")},
         "daily_summary": {"enabled": bool(daily_summary_enabled), "hour": summary_hour},
     }
     # Blank -> omit the key entirely so the monitor's "auto" default applies; a
@@ -1064,7 +1069,7 @@ def build_mqtt_config(enabled, host, port, username, password, base_topic, disco
     return out
 
 
-def register_settings_callbacks(app, cfg, public_base_func=None):
+def register_settings_callbacks(app, cfg, public_base_func=None, token=""):
     # --- Collapsible sections -------------------------------------------------
     # One pair of identical toggles per section/advanced block. The callback body
     # closes over nothing, so defining them in a loop is safe.
@@ -1153,6 +1158,7 @@ def register_settings_callbacks(app, cfg, public_base_func=None):
         Output("email-to", "value"),
         Output("notif-webhook-enabled", "value"),
         Output("webhook-url", "value"),
+        Output("webhook-url", "placeholder"),
         Output("retention-days", "value"),
         Output("notif-offline-enabled", "value"),
         Output("offline-after-min", "value"),
@@ -1203,7 +1209,9 @@ def register_settings_callbacks(app, cfg, public_base_func=None):
             "" if sender.strip() == account else sender,
             "" if recipients.strip() == account else recipients,
             bool(webhook.get("enabled", False)),
-            webhook.get("url", ""),
+            "",
+            ("Saved and hidden. Leave blank to keep it, or paste a new one." if webhook.get("url")
+             else "https://hooks.slack.com/services/..."),
             int(cfg.get("retention_days", 0) or 0),
             bool(n.get("offline_alerts", True)),
             max(1, int(cfg.get("offline_after_sec", 300) or 300) // 60),
@@ -1414,7 +1422,9 @@ def register_settings_callbacks(app, cfg, public_base_func=None):
         if is_open:
             return False, None
         base = public_base_func() if public_base_func else ""
-        token = str(cfg.get("provision_token", "") or "")
+        # The token the API actually enforces: SERVER_TOKEN when set, which
+        # config's provision_token knows nothing about (app.py).
+        hq_token = str(token or cfg.get("provision_token", "") or "")
         return True, html.Div([
             html.P("At each of your sites, open that hub's Settings → Multi-site, "
                    "turn on “Send a copy of my readings to head office”, and enter:",
@@ -1438,7 +1448,7 @@ def register_settings_callbacks(app, cfg, public_base_func=None):
                                  className="text-muted d-block mt-1"),
                          ])]),
                 html.Tr([html.Td("Head office token", className="text-muted small"),
-                         html.Td(html.Code(token or "(none set)"))]),
+                         html.Td(html.Code(hq_token or "(none set)"))]),
                 html.Tr([html.Td("This site's name", className="text-muted small"),
                          html.Td(html.Span("a different label per site — atlanta, marietta, …",
                                            className="small"))]),
@@ -1641,13 +1651,15 @@ def register_settings_callbacks(app, cfg, public_base_func=None):
               hysteresis, rate_alert, rate_window, summary_enabled, summary_hour,
               flap_grace_min):
         try:
-            existing = ((cfg.get("notifications", {}) or {}).get("email", {}) or {}).get("password", "")
+            n_old = cfg.get("notifications", {}) or {}
+            existing = (n_old.get("email", {}) or {}).get("password", "")
             notif = build_notifications_config(
                 enabled, cooldown_min, recovery, email_enabled, host, port, tls, user,
                 sender, to, webhook_enabled, url, password,
                 offline_alerts=offline_enabled, existing_password=existing,
                 daily_summary_enabled=summary_enabled, daily_summary_hour=summary_hour,
-                flap_grace_min=flap_grace_min)
+                flap_grace_min=flap_grace_min,
+                existing_webhook_url=(n_old.get("webhook", {}) or {}).get("url", ""))
             updates = {"notifications": notif}
             try:
                 updates["offline_after_sec"] = max(60, int(float(offline_after_min)) * 60)
@@ -1705,6 +1717,7 @@ def register_settings_callbacks(app, cfg, public_base_func=None):
     @app.callback(
         Output("heartbeat-enabled", "value"),
         Output("heartbeat-url", "value"),
+        Output("heartbeat-url", "placeholder"),
         Output("heartbeat-interval-min", "value"),
         Output("keep-awake", "value"),
         Output("ui-auth-enabled", "value"),
@@ -1723,7 +1736,9 @@ def register_settings_callbacks(app, cfg, public_base_func=None):
                          "variables, which override what is saved here.",
                          color="info", className="small py-2")
                if ui_auth_from_env() else None)
-        return (bool(hb.get("enabled", False)), hb.get("url", "") or "", minutes,
+        return (bool(hb.get("enabled", False)), "",
+                ("Saved and hidden. Leave blank to keep it, or paste a new one." if hb.get("url") else "https://hc-ping.com/your-check-id"),
+                minutes,
                 bool(cfg.get("keep_awake", True)), bool(ua.get("enabled", False)),
                 ua.get("username", "") or "", env)
 
@@ -1766,7 +1781,8 @@ def register_settings_callbacks(app, cfg, public_base_func=None):
     )
     def _test_heartbeat(_n, url):
         from core.heartbeat import ping, valid_heartbeat_url
-        if not valid_heartbeat_url(url or ""):
+        url = (url or "").strip() or str((cfg.get("heartbeat", {}) or {}).get("url") or "")
+        if not valid_heartbeat_url(url):
             return html.Span("Enter the check-in URL first.", className="text-warning")
         ok, detail = ping(url.strip())
         if ok:

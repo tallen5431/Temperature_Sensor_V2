@@ -105,9 +105,12 @@ def test_db_error_in_offline_check_does_not_swallow_a_breach(tmp_path):
             sent.append(ev["kind"])
             return [("email", True, "")]
     m = AlertMonitor(db, cfg, notifier=N())
-    db.append(_now_ts(), 5, 41, "P1")
+    now = time.time()
+    # Distinct stamps: two appends in the same millisecond collide on the
+    # unique index and the second (the breach) would be dropped.
+    db.append(_ts(now - 2), 5, 41, "P1")
     m.check_once()
-    db.append(_now_ts(), 12, 53.6, "P1")
+    db.append(_ts(now - 1), 12, 53.6, "P1")
 
     def boom(*a, **k):
         raise sqlite3.OperationalError("database is locked")
@@ -155,3 +158,37 @@ def test_live_alerts_keep_working_in_the_repeated_dst_hour(tmp_path, monkeypatch
     finally:
         monkeypatch.delenv("TZ", raising=False)
         time.tzset()
+
+
+# --- dashboard UI ---------------------------------------------------------
+
+def test_fahrenheit_limits_survive_the_round_trip():
+    from components.devices_panel import temp_c_to_unit, temp_unit_to_c
+    for f in (40, 0, -10, 33, 32, 35.6):
+        back = temp_c_to_unit(temp_unit_to_c(f, "F"), "F")
+        assert back == f and str(back) != "-0.0", f
+
+
+def test_blank_webhook_url_keeps_the_saved_one():
+    from components.settings_panel import build_notifications_config
+    conf = build_notifications_config(True, 30, True, False, "", 587, True, "", "", "",
+                                      True, "", "", existing_webhook_url="https://hooks/x/SECRET")
+    assert conf["webhook"]["url"] == "https://hooks/x/SECRET"
+    conf = build_notifications_config(True, 30, True, False, "", 587, True, "", "", "",
+                                      True, "https://new", "", existing_webhook_url="https://old")
+    assert conf["webhook"]["url"] == "https://new"
+
+
+def test_blank_heartbeat_url_keeps_the_saved_one():
+    from components.settings_panel import build_reliability_config
+    updates, err = build_reliability_config(
+        True, "", 5, True, False, "", "",
+        existing={"heartbeat": {"url": "https://hc-ping.com/abc-123"}})
+    assert err is None and updates["heartbeat"]["url"] == "https://hc-ping.com/abc-123"
+
+
+def test_min_max_times_name_the_day_when_not_today():
+    from components.dashboard_view import _fmt_clock
+    old = (datetime.datetime.now() - datetime.timedelta(days=3)).isoformat()
+    assert "," in _fmt_clock(old, date_if_not_today=True)
+    assert "," not in _fmt_clock(datetime.datetime.now().isoformat(), date_if_not_today=True)
