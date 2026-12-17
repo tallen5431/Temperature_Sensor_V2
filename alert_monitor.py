@@ -208,8 +208,14 @@ class AlertMonitor(threading.Thread):
                 allowed = max(flat, float(probe_fresh_window(self.cfg, pid)))
             except Exception:  # noqa: BLE001
                 allowed = flat
+            # From the stored epoch, not the wall-clock ``ts`` string: in the
+            # repeated DST fall-back hour that string reads as the FIRST 01:30,
+            # every fresh reading looked an hour old, and live alerts stopped.
             try:
-                age = now - iso_to_epoch(str(row["timestamp"]))
+                ep = row.get("epoch")
+                if ep is None or ep != ep:          # missing or NaN
+                    ep = iso_to_epoch(str(row["timestamp"]))
+                age = now - float(ep)
             except Exception:  # noqa: BLE001 - a bad stamp shouldn't drop the probe
                 age = 0.0
             if age > allowed:
@@ -258,8 +264,15 @@ class AlertMonitor(threading.Thread):
         all_events.extend(self._check_rate(readings, cooldown))
 
         # --- offline / back-online alerts ---
+        # Guarded like the backfill and rate checks. evaluate() has already
+        # committed this cycle's new states, so an exception here used to abort
+        # the cycle before its HIGH event was logged or sent, and the next cycle
+        # saw no transition: the breach went unannounced until the cooldown.
         if conf.get("offline_alerts", True):
-            all_events.extend(self._check_offline())
+            try:
+                all_events.extend(self._check_offline())
+            except Exception:  # noqa: BLE001 - must not swallow this cycle's alerts
+                log.exception("offline check failed; skipping it this cycle")
 
         # Publish which probes are currently held in a breach so the dashboard
         # can explain a banner that outlives the raw limit (hysteresis hold).
@@ -391,10 +404,12 @@ class AlertMonitor(threading.Thread):
         claims to be.
         """
         thresholds = self.cfg.get("alert_thresholds", {}) or {}
-        if not thresholds:
-            return []
         try:
-            if self._scanned_id is None:
+            if self._scanned_id is None or not thresholds:
+                # With no limits set, keep the watermark moving: otherwise
+                # restoring limits later scans everything that arrived while
+                # unmonitored and reports it as "missed while the hub was not
+                # watching", which it wasn't.
                 self._scanned_id = self.db.max_reading_id()
                 return []
             rows = self.db.readings_since_id(self._scanned_id,

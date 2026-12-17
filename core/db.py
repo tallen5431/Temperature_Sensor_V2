@@ -741,13 +741,13 @@ class Database:
         # is skipped below. It costs one extra seek per long-retired probe.
         pids = self.probe_ids()
         cols = ["timestamp", "temperature_c", "temperature_f", "probe_id",
-                "humidity_pct", "vpd_kpa", "battery_pct", "site"]
+                "humidity_pct", "vpd_kpa", "battery_pct", "site", "epoch"]
         seek_clause = ("" if not clauses else " AND " + " AND ".join(clauses))
         out = []
         for pid in pids:
             row = conn.execute(
                 f"SELECT ts AS timestamp, temperature_c, temperature_f, probe_id, "
-                f"humidity_pct, vpd_kpa, battery_pct, site FROM readings "
+                f"humidity_pct, vpd_kpa, battery_pct, site, epoch FROM readings "
                 f"WHERE probe_id = ?{seek_clause} ORDER BY epoch DESC, id DESC LIMIT 1",
                 (pid,) + params,
             ).fetchone()

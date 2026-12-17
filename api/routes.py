@@ -102,6 +102,15 @@ def _parse_date_epoch(s, end_of_day=False):
     except (ValueError, TypeError):
         return None
 
+# Last receipt stamp handed out per probe by bulk ingest (see ingest_csv). A
+# probe drains its buffer in back-to-back chunks; stamping each chunk from "now"
+# 1 ms apart made a chunk arriving <100 ms after the previous one reuse the same
+# milliseconds, and the UNIQUE(probe_id, epoch, site) index dropped the overlap
+# while the hub still answered 200. Each chunk now starts after the last stamp.
+import threading as _threading
+_synth_lock = _threading.Lock()
+_last_synth: Dict[str, datetime.datetime] = {}
+
 _UNAUTH_WARN_EVERY_SEC = 60.0
 _unauth_last_warn = [0.0, 0]     # [last warn monotonic, suppressed since]
 
@@ -159,7 +168,9 @@ def _redact(data, _parent: str = ""):
             kl = str(k).lower()
             is_secret = any(s in kl for s in _SECRET_KEYS)
             # A webhook URL carries its auth in the path/query — treat as a secret.
-            if kl == "url" and "webhook" in str(_parent).lower():
+            # So does a heartbeat check-in URL: on healthchecks.io the path IS
+            # the credential, and whoever holds it can ping away an outage.
+            if kl == "url" and any(p in str(_parent).lower() for p in ("webhook", "heartbeat")):
                 is_secret = True
             if is_secret:
                 # Mask the whole value — including a dict/list — so a secret
@@ -574,9 +585,17 @@ def create_api(cfg: Any, db: Any, discovery: Any, public_base: Callable[[], str]
         else:
             for pr in discovered:
                 target = (pr.get("ip") or pr.get("host") or "").rstrip(".")
-                if target:
-                    targets.append((target, int(pr.get("port") or 80),
-                                    pr.get("probe_id") or ""))
+                if not target:
+                    continue
+                # Same LAN check as an explicit host and the auto-provisioner:
+                # discovery blanks the ip when a .local name answered off-LAN,
+                # and re-resolving that name here could send the token anywhere.
+                checked = _checked_provision_target(target)
+                if checked is None:
+                    log.warning("provision: skipping %s, not a private LAN address", target)
+                    continue
+                targets.append((checked, int(pr.get("port") or 80),
+                                pr.get("probe_id") or ""))
 
         succeeded: List[str] = []
         failed: List[str] = []
@@ -809,6 +828,11 @@ def create_api(cfg: Any, db: Any, discovery: Any, public_base: Callable[[], str]
         #      backlog of such rows, so this is the common case, not a corner one.
         recv_base = datetime.datetime.now()
         recv_now = recv_base.timestamp()
+        synth_key = sanitize_probe_id(header_pid) if header_pid else ""
+        with _synth_lock:
+            last = _last_synth.get(synth_key)
+            if last is not None and last >= recv_base:
+                recv_base = last + datetime.timedelta(milliseconds=1)
         synth = 0
         restamped = 0
         for row in rows:
@@ -916,6 +940,11 @@ def create_api(cfg: Any, db: Any, discovery: Any, public_base: Callable[[], str]
                         discovery.update_last_seen(pid, host="", ip=request.remote_addr or "")
                     except Exception:
                         pass
+        if synth:
+            with _synth_lock:
+                end = recv_base + datetime.timedelta(milliseconds=synth - 1)
+                if _last_synth.get(synth_key) is None or end > _last_synth[synth_key]:
+                    _last_synth[synth_key] = end
         for _ in range(rejected):
             HEALTH.record_reject()
         if restamped:

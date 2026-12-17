@@ -152,6 +152,11 @@ def find_missed_excursions(rows, thr: dict, probe_id: str = "",
     # and only when the live engine is holding that breach (see ``live_open``).
     inherit = (prev_condition
                if (live_open and prev_condition in ("high", "low")) else None)
+    # The run the previous batch ENDED in, if any. Dropping it at the boundary
+    # ("evaluate() owns it") is only right when evaluate() actually saw it; a
+    # backlog flush is too old for that, so an excursion ending exactly at a
+    # chunk edge was reported by nobody. Keep it, and finish it here.
+    stored = dict((state or {}).get("open_run") or {}) or None
     for i, (epoch, temp_c) in enumerate(ordered):
         try:
             value = float(temp_c)
@@ -160,6 +165,14 @@ def find_missed_excursions(rows, thr: dict, probe_id: str = "",
         condition, limit = classify(
             value, thr, prev_condition=prev_condition, hysteresis=hysteresis)
         prev_condition = condition
+        if stored is not None:
+            if condition == stored.get("condition"):
+                run = stored                 # the same excursion, continuing
+                run["carried"] = bool(live_open)
+            elif not live_open:
+                stored.pop("carried", None)
+                out.append(stored)           # it ended at the boundary
+            stored = None
         if condition != "ok" and run is not None and run["condition"] != condition:
             _emit(run)               # straight from one limit to the other
             run = None
@@ -182,7 +195,13 @@ def find_missed_excursions(rows, thr: dict, probe_id: str = "",
                 run["temperature_c"] = value
         inherit = None               # the first row has been judged
         if i == last_index:
-            run = None               # still open — evaluate() owns it
+            # Still open. Live data: evaluate() owns it. Backlog: the next batch
+            # finishes it (``open_run``), suppressed then if live owns it.
+            if state is not None and run is not None:
+                state["open_run"] = dict(run)
+            elif state is not None:
+                state["open_run"] = None
+            run = None
     # Whatever the batch ended on is where the next one resumes: an open breach
     # so it stays suppressed, 'ok' so a genuinely new excursion is reported.
     if state is not None and ordered:
