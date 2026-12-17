@@ -18,7 +18,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const THROTTLE_SEC = 60;
 export const USES = ["walk-in", "freezer", "fridge", "server-room", "lab", "pharmacy", "greenhouse", "other"];
 export const SOURCES = ["search", "referral", "visit", "email", "social", "supplier", "other"];
-const FIELDS = ["business", "name", "email", "phone", "use", "units", "location", "source", "message", "website"];
+const FIELDS = ["business", "name", "email", "phone", "use", "units", "location", "source", "message", "hp_field"];
 
 export async function onRequestPost({ request, env }) {
   if (!isAllowedOrigin(request, allowedHostsFor(request, env))) {
@@ -39,7 +39,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   // Honeypot: a field real visitors never see. Report success so bots move on.
-  if (clip(data.website, 200)) return json({ ok: true, stored: true });
+  if (clip(data.hp_field, 200)) return json({ ok: true, stored: true });
 
   const rec = {
     business: clip(data.business, 160),

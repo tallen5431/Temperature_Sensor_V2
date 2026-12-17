@@ -26,6 +26,12 @@ const MAX_FILES = 6;
 const MAX_FILE_BYTES = 8 * 1024 * 1024;    // per photo
 const MAX_TOTAL_BYTES = 20 * 1024 * 1024;  // all photos combined
 const MAX_JOB_BYTES = 15 * 1024 * 1024;    // reloadable CamScan job bundle (JSON w/ raw images)
+// What the email may carry, raw. Base64 adds a third, and Resend refuses mail
+// over ~40 MB encoded; a Worker also has 128 MB of memory, and every attached
+// byte exists several times over (upload, copy, base64, JSON body). Photos are
+// resized to 1600 px on the page, so this only bites on CamScan jobs, which
+// then go to R2 (when bound) instead of the email -- the photos always fit.
+const MAX_EMAIL_ATTACH_BYTES = 18 * 1024 * 1024;
 const RATE_LIMIT = 5;                      // submissions per IP per minute
 
 function json(body, status) {
@@ -222,7 +228,11 @@ async function notify(env, record, photos, jobBundle) {
     escapeHtml(record.description || "(no description given)") + "</div>" +
     '<p style="color:#666;font-size:13px;margin:16px 0 4px">Angles attached:</p>' +
     '<ul style="margin:0 0 8px 18px;padding:0">' + photoList + "</ul>" +
-    (jobBundle
+    (jobBundle && jobBundle.notEmailed
+      ? '<p style="color:#666;font-size:13px;margin-top:10px">📐 A CamScan job came with this quote but was too large to attach' +
+        (record.photo_prefix ? '; it is saved in R2 under <b>' + escapeHtml(record.photo_prefix) + '</b>.' : ' and R2 is not bound, so ask the customer to send it again.') + '</p>'
+      : "") +
+    (jobBundle && !jobBundle.notEmailed
       ? '<p style="color:#666;font-size:13px;margin-top:10px">📐 <b>job.camscan.json</b> attached — open it in CamScan (⤓ Load job) to reopen the measured trace with scale intact and export a DXF.</p>'
       : "") +
     '<p style="color:#666;font-size:13px;margin-top:12px">Reply straight to this email — it goes to the shop.</p>' +
@@ -231,7 +241,9 @@ async function notify(env, record, photos, jobBundle) {
   const attachments = photos.map(function (p) {
     return { filename: p.filename, content: toBase64(p.bytes) };
   });
-  if (jobBundle) attachments.push({ filename: jobBundle.filename, content: toBase64(jobBundle.bytes) });
+  if (jobBundle && !jobBundle.notEmailed) {
+    attachments.push({ filename: jobBundle.filename, content: toBase64(jobBundle.bytes) });
+  }
 
   const body = {
     from: env.QUOTE_FROM || "Datum Labs <thomas.allen@datumlaboratories.com>",
@@ -301,11 +313,13 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, error: "bad_request" }, 400);
   }
 
-  // Honeypot. site/replacement-parts.html has shipped the hidden `company`
-  // field all along and the form posts it; this endpoint was the one that never
-  // read it. Answer 200 so the bot sees success and does not retry, and store
+  // Honeypot: the hidden `hp_field` input. It was named `company`, which
+  // browser address autofill fills in, silently discarding real shops' quotes. Answer 200 so the bot sees success and does not retry, and store
   // nothing -- before any R2, Resend or KV work.
-  if (clip(form.get("company"), 80)) return json({ ok: true, stored: true });
+  if (clip(form.get("hp_field"), 80)) {
+    console.warn("quote: honeypot filled; discarded");
+    return json({ ok: true, stored: true });
+  }
 
   const name = clip(form.get("name"), 120);
   const shop = clip(form.get("shop"), 160);
@@ -362,6 +376,8 @@ export async function onRequestPost({ request, env }) {
     });
   }
 
+  if (jobBundle && total + jobBundle.bytes.length > MAX_EMAIL_ATTACH_BYTES) jobBundle.notEmailed = true;
+
   const id = (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : String(Math.random()).slice(2);
   const ts = new Date().toISOString();
   const record = {
@@ -402,27 +418,32 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
-  const emailed = await notify(env, record, photos, jobBundle);
-  record.emailed = emailed;
-
+  // Store first: if the email then fails (Resend down, unverified sender, too
+  // large), the lead is still in KV rather than nowhere.
+  // The FULL record goes in, exactly as waitlist.js and contact.js do. A quote
+  // usually exceeds KV's 1 KiB metadata cap (the description alone is clipped
+  // at 4000 chars), so fitsMetadata returns null and exportRecords reads the
+  // value with a budgeted get(). Don't write a hand-built summary as metadata:
+  // exportRecords returns metadata verbatim whenever it carries an `email`, so
+  // the description and photo details would silently drop out of the export.
+  const kvKey = "quote:" + ts + ":" + id;
   let stored = false;
   if (env.WAITLIST) {
     try {
-      // The FULL record, exactly as waitlist.js and contact.js do. A quote
-      // usually exceeds KV's 1 KiB metadata cap — the description alone is
-      // clipped at 4000 chars — so fitsMetadata returns null and exportRecords
-      // reads the value with a get(), which it budgets and pages for. That is
-      // the actual fix: no more 500 at ~49 records, truncation with a cursor
-      // instead. Writing a hand-built SUMMARY here would have made the export
-      // free and lossy — exportRecords returns metadata verbatim whenever it
-      // carries an `email`, so `description`, `ref`, `camscan_job` and the
-      // per-photo details would silently stop being exported, and `photos`
-      // would change from an array of objects to an integer.
-      await env.WAITLIST.put("quote:" + ts + ":" + id, JSON.stringify(record),
-                             { metadata: fitsMetadata(record) });
+      await env.WAITLIST.put(kvKey, JSON.stringify(record), { metadata: fitsMetadata(record) });
       stored = true;
     } catch (e) {
       console.error("quote: KV store failed", e);
+    }
+  }
+
+  const emailed = await notify(env, record, photos, jobBundle);
+  record.emailed = emailed;
+  if (stored) {
+    try {
+      await env.WAITLIST.put(kvKey, JSON.stringify(record), { metadata: fitsMetadata(record) });
+    } catch (e) {
+      console.error("quote: KV update failed", e);   // the record is already there
     }
   }
 

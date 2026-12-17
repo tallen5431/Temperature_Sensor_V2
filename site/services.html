@@ -272,7 +272,7 @@
         <!-- Honeypot — see the matching field on index.html. Off-screen, out of
              the tab order, hidden from screen readers; /api/contact discards any
              submission that has it filled. -->
-        <input type="text" id="cCompany" name="company" tabindex="-1" aria-hidden="true"
+        <input type="text" id="cHp" name="hp_field" tabindex="-1" aria-hidden="true"
                autocomplete="off" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
         <div class="row">
           <div class="field">
@@ -355,7 +355,7 @@
         email: email,
         service: document.getElementById("cService").value,
         message: message,
-        company: document.getElementById("cCompany").value
+        hp_field: document.getElementById("cHp").value
       })
     }).then(function (r) {
       return r.json().catch(function () { return {}; });

@@ -221,6 +221,11 @@
     not_for_sale: "That product isn't on sale yet.",
     too_many_requests: "Too many attempts — wait a minute and try again.",
   };
+  // Back from Stripe restores this page from the browser cache exactly as it
+  // was left: button disabled, "Opening secure checkout…" showing.
+  window.addEventListener("pageshow", function (e) {
+    if (e.persisted && btn.disabled) { btn.disabled = false; show("", false); }
+  });
   btn.addEventListener("click", function () {
     btn.disabled = true;
     show("Opening secure checkout…", false);

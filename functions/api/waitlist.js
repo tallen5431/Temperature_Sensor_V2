@@ -42,11 +42,11 @@ export async function onRequestPost({ request, env }) {
     if (ct.indexOf("application/json") !== -1) {
       const data = await request.json();
       email = clip((data && data.email) || "", 254);
-      trap = clip((data && data.company) || "", 80);
+      trap = clip((data && data.hp_field) || "", 80);
     } else {
       const form = await request.formData();
       email = clip(form.get("email") || "", 254);
-      trap = clip(form.get("company") || "", 80);
+      trap = clip(form.get("hp_field") || "", 80);
     }
   } catch (e) {
     return json({ ok: false, error: "bad_request" }, 400);

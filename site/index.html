@@ -704,7 +704,7 @@
                DOM. aria-hidden + tabindex=-1 keeps it away from screen readers
                and the tab order. A human never fills it; /api/waitlist discards
                any submission that has it set. -->
-          <input type="text" id="wlCompany" name="company" tabindex="-1" aria-hidden="true"
+          <input type="text" id="wlHp" name="hp_field" tabindex="-1" aria-hidden="true"
                  autocomplete="off" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
           <button type="submit" class="btn signal">Join the list</button>
         </form>
@@ -921,7 +921,7 @@
     fetch("/api/waitlist", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email, company: document.getElementById("wlCompany").value })
+      body: JSON.stringify({ email: email, hp_field: document.getElementById("wlHp").value })
     }).then(function (r) {
       return r.json().catch(function () { return {}; });
     }).then(function (body) {

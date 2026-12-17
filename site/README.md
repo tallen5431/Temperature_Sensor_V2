@@ -268,12 +268,15 @@ work, see [`docs/QUOTE_TEMPLATE.md`](../docs/QUOTE_TEMPLATE.md)) trigger an emai
 1. **Stripe Dashboard** (in test mode first): *Developers → API keys* → copy the secret key.
 2. *Developers → Webhooks → Add endpoint*: `https://datumlaboratories.com/api/stripe-webhook`,
    events **`checkout.session.completed`**, **`checkout.session.async_payment_succeeded`**,
-   **`invoice.paid`**. Copy its signing secret.
+   **`checkout.session.expired`**, **`charge.refunded`**, **`invoice.paid`**. Copy its
+   signing secret. (Expired releases units held by an abandoned checkout; refunded puts
+   a fully refunded order's units back and marks it refunded.)
 3. **Pages project → Settings → Environment variables**: add `STRIPE_SECRET_KEY` and
    `STRIPE_WEBHOOK_SECRET` as **secrets**, `ORDER_NOTIFY_TO` as a variable. Redeploy.
 4. **Test:** open `/buy`, check out with card `4242 4242 4242 4242` (any future date, any
-   CVC). You should land on `/order-complete` and get the order email. Then repeat steps
-   1–3 with the **live** keys and a live-mode webhook.
+   CVC). You should land on `/order-complete` and get an order email starting **[TEST]**.
+   Test-mode orders are stored under `testorder:` and never touch stock or the founding
+   count. Then repeat steps 1–3 with the **live** keys and a live-mode webhook.
 5. **Optional stock limit:** KV → `WAITLIST` → add key `stock:diy-kit` with the number of
    kits on hand (e.g. `25`). Checkout refuses once it reaches 0; the webhook counts it
    down. Delete the key for no limit.
@@ -287,6 +290,13 @@ landing in spam.
 
 **Reading orders:** `GET /api/checkout?token=…` (the `WAITLIST_TOKEN`) returns recorded
 orders, newest first. Stripe's Dashboard has the same and more.
+
+**How the counts stay honest.** A checkout session lasts 31 minutes and **holds** its
+units (KV key `holds:<sku>`) for that time, so open checkouts can't oversell stock or the
+founding batch. Paying, expiring or timing out releases the hold. A payment that isn't
+from `/buy` (a Stripe Payment Link you emailed, say) is emailed as "Payment received"
+and never changes stock. If the order email fails, the webhook answers 500 and Stripe
+retries until it goes through, without counting stock twice.
 
 **Offers.** The kit has a **founding price** ($29 for the first 25, counted by the
 webhook under `sold:diy-kit:founding`; the offer ends by itself) and a **3-pack price**

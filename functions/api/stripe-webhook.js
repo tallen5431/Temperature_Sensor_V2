@@ -7,7 +7,8 @@
 //   WAITLIST               KV  (already bound) — order records + stock counts
 //
 // Subscribe the endpoint to: checkout.session.completed,
-// checkout.session.async_payment_succeeded, invoice.paid.
+// checkout.session.async_payment_succeeded, checkout.session.expired,
+// charge.refunded, invoice.paid.
 //
 // What it does with them:
 //   - a paid kit order  → stores it under `order:<session id>`, counts `stock:<sku>`
@@ -20,6 +21,7 @@
 // refused, because this endpoint is what turns "someone POSTed" into "ship a kit".
 
 import { CATALOG } from "./_catalog.js";
+import { releaseHold } from "./_holds.js";
 import { escapeHtml, fitsMetadata, json, sendEmail, timingSafeEqual } from "./_shared.js";
 
 const TOLERANCE_SEC = 300;   // Stripe's own recommended replay window
@@ -55,11 +57,15 @@ function shippingOf(session) {
   return { name: s.name || "", address: s.address || {} };
 }
 
+const isCatalogSku = (sku) => Object.prototype.hasOwnProperty.call(CATALOG, sku);
+
 function orderRecord(session) {
   const cd = session.customer_details || {};
   const ship = shippingOf(session);
   const md = session.metadata || {};
   return {
+    test: session.livemode === false,
+    payment_intent: typeof session.payment_intent === "string" ? session.payment_intent : "",
     ts: new Date((session.created || Math.floor(Date.now() / 1000)) * 1000).toISOString(),
     session: session.id,
     sku: md.sku || "",
@@ -77,16 +83,21 @@ function orderRecord(session) {
 }
 
 function orderEmail(o) {
-  const item = CATALOG[o.sku];
+  const item = isCatalogSku(o.sku) ? CATALOG[o.sku] : null;
   const a = o.address || {};
   const lines = [o.ship_to, a.line1, a.line2, [a.city, a.state, a.postal_code].filter(Boolean).join(" "),
                  a.country].filter(Boolean);
+  // A session that didn't come from /buy (a Stripe Payment Link sent by email,
+  // say) carries no catalog SKU: say so instead of "1 ×  ($121.00)".
+  const what = item ? `${o.quantity} × ${item.name}` : "Payment Link or other checkout";
   return {
-    subject: `New order — ${o.quantity} × ${item ? item.name : o.sku}` +
+    subject: `${o.test ? "[TEST] " : ""}${item ? "New order" : "Payment received"} — ${what}` +
       `${o.tier === "founding" ? " (founding)" : ""} (${money(o.total, o.currency)})`,
     html:
       '<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;line-height:1.6">' +
-      `<h2 style="margin:0 0 12px">${escapeHtml(o.quantity)} × ${escapeHtml(item ? item.name : o.sku)}</h2>` +
+      (o.test ? '<p style="color:#b45309"><b>Stripe test mode:</b> not a real order. Stock and the founding count were not changed.</p>' : "") +
+      `<h2 style="margin:0 0 12px">${escapeHtml(what)}</h2>` +
+      (item ? "" : '<p style="margin:0 0 8px">Not from the /buy page, so stock and the founding count were not changed. Check the Stripe dashboard for what was bought.</p>') +
       `<p style="margin:0 0 4px"><b>Paid:</b> ${escapeHtml(money(o.total, o.currency))}</p>` +
       `<p style="margin:0 0 12px"><b>Buyer:</b> ${escapeHtml(o.name)} · ${escapeHtml(o.email)}` +
       (o.phone ? ` · ${escapeHtml(o.phone)}` : "") + "</p>" +
@@ -98,31 +109,116 @@ function orderEmail(o) {
   };
 }
 
+// KV key for an order. Test-mode orders live apart so they never appear in the
+// order export or touch the real counts.
+const orderKey = (session) => (session.livemode === false ? "testorder:" : "order:") + session.id;
+
+async function addCount(env, key, delta) {
+  const raw = await env.WAITLIST.get(key);
+  if (raw === null || raw === undefined || raw === "") return false;
+  await env.WAITLIST.put(key, String((parseInt(raw, 10) || 0) + delta));
+  return true;
+}
+
+// Each step records that it ran, and the record is re-saved after each one, so
+// a KV or email failure part-way makes Stripe retry ONLY the steps still owed.
+// (Writing a "done" marker first, as before, turned any later failure into a
+// retry that answered "duplicate": stock, founding count and email all lost.)
 async function handlePaidSession(env, session) {
   if (session.payment_status !== "paid") return "not_paid_yet";
-  const key = "order:" + session.id;
-  if (env.WAITLIST && await env.WAITLIST.get(key)) return "duplicate";   // Stripe retries
-  const o = orderRecord(session);
+  if (session.mode && session.mode !== "payment") return "ignored";
+  const key = orderKey(session);
+  const save = async (o) => {
+    if (env.WAITLIST) await env.WAITLIST.put(key, JSON.stringify(o), { metadata: fitsMetadata(o) });
+  };
+  let o = null;
   if (env.WAITLIST) {
-    await env.WAITLIST.put(key, JSON.stringify(o), { metadata: fitsMetadata(o) });
-    const raw = await env.WAITLIST.get("stock:" + o.sku);
-    if (raw !== null && raw !== undefined && raw !== "") {
-      // Not atomic — two sales in the same second can both read the old count.
-      // At hand-built-batch volumes that is a one-kit error, caught when packing.
-      const left = parseInt(raw, 10) - o.quantity;
-      await env.WAITLIST.put("stock:" + o.sku, String(left));
-    }
-    if (o.tier === "founding") {
-      // Ends the launch offer on its own once its units are sold (checkout.js
-      // foundingLeft). Same non-atomic caveat as stock: at worst one extra kit.
-      const key = `sold:${o.sku}:founding`;
-      const sold = parseInt((await env.WAITLIST.get(key)) || "0", 10) || 0;
-      await env.WAITLIST.put(key, String(sold + o.quantity));
-    }
+    const prev = await env.WAITLIST.get(key);
+    if (prev) { try { o = JSON.parse(prev); } catch (e) { o = null; } }
   }
-  const mail = orderEmail(o);
-  await sendEmail(env, { to: env.ORDER_NOTIFY_TO || env.QUOTE_NOTIFY_TO, ...mail });
+  if (o && o.done) return "duplicate";                                  // Stripe retries
+  if (!o) { o = orderRecord(session); await save(o); }
+
+  if (!o.counted) {
+    if (env.WAITLIST && isCatalogSku(o.sku)) {
+      if (!o.test) {
+        // Not atomic (KV has no transactions); at hand-built volumes a
+        // simultaneous sale is a one-kit error, caught when packing.
+        await addCount(env, "stock:" + o.sku, -o.quantity);
+        if (o.tier === "founding") {
+          const k = `sold:${o.sku}:founding`;
+          const sold = parseInt((await env.WAITLIST.get(k)) || "0", 10) || 0;
+          await env.WAITLIST.put(k, String(sold + o.quantity));
+        }
+      }
+      await releaseHold(env, o.sku, o.session);   // sold now, no longer just held
+    }
+    if (env.WAITLIST && o.payment_intent) {
+      await env.WAITLIST.put("pi:" + o.payment_intent, key);   // for refunds
+    }
+    o.counted = true;
+    await save(o);
+  }
+
+  if (!o.emailed) {
+    const to = env.ORDER_NOTIFY_TO || env.QUOTE_NOTIFY_TO;
+    if (env.RESEND_API_KEY && to) {
+      const sent = await sendEmail(env, { to, ...orderEmail(o) });
+      // Email is how you learn there's something to ship. If it failed, fail
+      // the webhook so Stripe retries it (up to 3 days), rather than answer 200
+      // and leave the order sitting unseen in KV.
+      if (!sent) throw new Error("order email failed");
+    }
+    o.emailed = true;
+  }
+  o.done = true;
+  await save(o);
   return "recorded";
+}
+
+async function handleExpiredSession(env, session) {
+  const sku = (session.metadata || {}).sku || "";
+  if (isCatalogSku(sku)) await releaseHold(env, sku, session.id);
+  return "released";
+}
+
+// A FULL refund gives the units back to stock and the founding batch, and marks
+// the order refunded. Partial refunds only notify: what came back is unclear.
+async function handleRefund(env, charge) {
+  if (!env.WAITLIST || !charge.payment_intent) return "ignored";
+  const pi = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent.id;
+  const key = await env.WAITLIST.get("pi:" + pi);
+  if (!key) return "unknown_order";
+  let o;
+  try { o = JSON.parse((await env.WAITLIST.get(key)) || "null"); } catch (e) { o = null; }
+  if (!o) return "unknown_order";
+  const full = charge.refunded === true || charge.amount_refunded >= charge.amount;
+  if (full && o.status !== "refunded") {
+    if (o.counted && !o.test && isCatalogSku(o.sku)) {
+      await addCount(env, "stock:" + o.sku, o.quantity);
+      if (o.tier === "founding") {
+        const k = `sold:${o.sku}:founding`;
+        const sold = parseInt((await env.WAITLIST.get(k)) || "0", 10) || 0;
+        await env.WAITLIST.put(k, String(Math.max(0, sold - o.quantity)));
+      }
+    }
+    o.status = "refunded";
+    await env.WAITLIST.put(key, JSON.stringify(o), { metadata: fitsMetadata(o) });
+  } else if (!full) {
+    if (o.refunded_cents === charge.amount_refunded) return "duplicate";
+    o.refunded_cents = charge.amount_refunded;
+    o.status = "partly_refunded";
+    await env.WAITLIST.put(key, JSON.stringify(o), { metadata: fitsMetadata(o) });
+  } else {
+    return "duplicate";
+  }
+  await sendEmail(env, {
+    to: env.ORDER_NOTIFY_TO || env.QUOTE_NOTIFY_TO,
+    subject: `${o.test ? "[TEST] " : ""}${full ? "Refunded" : "Partly refunded"} — ${money(charge.amount_refunded, charge.currency)} to ${o.name || o.email || "a buyer"}`,
+    html: `<p>${full ? "Full refund; the units are back in the stock and founding counts. Don't ship this order." : "Partial refund; counts unchanged."}</p>` +
+      `<p>Order ${escapeHtml(o.session)} · ${escapeHtml(o.email)}</p>`,
+  });
+  return full ? "refunded" : "partly_refunded";
 }
 
 async function handlePaidInvoice(env, inv) {
@@ -160,7 +256,11 @@ export async function onRequestPost({ request, env }) {
   try {
     if (event.type === "checkout.session.completed" ||
         event.type === "checkout.session.async_payment_succeeded") {
-      result = await handlePaidSession(env, obj);
+      result = await handlePaidSession(env, { livemode: event.livemode, ...obj });
+    } else if (event.type === "checkout.session.expired") {
+      result = await handleExpiredSession(env, obj);
+    } else if (event.type === "charge.refunded") {
+      result = await handleRefund(env, obj);
     } else if (event.type === "invoice.paid") {
       result = await handlePaidInvoice(env, obj);
     }

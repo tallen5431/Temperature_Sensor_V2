@@ -110,7 +110,7 @@ console.log("waitlist POST");
   await eq("invalid email -> 422", r.status, 422);
 
   r = await waitlistPost({ request: req("https://datumlaboratories.com/api/waitlist",
-    { body: { email: "bot@b.co", company: "AcmeCorp" } }), env });
+    { body: { email: "bot@b.co", hp_field: "AcmeCorp" } }), env });
   await eq("honeypot -> 200", r.status, 200);
   await eq("honeypot stored nothing", env.WAITLIST.puts, 0);
 
@@ -144,7 +144,7 @@ console.log("contact POST");
   await eq("throttled attempts cost no writes", env.WAITLIST.puts, puts);
 
   r = await contactPost({ request: req("https://datumlaboratories.com/api/contact",
-    { body: { ...good, email: "c@d.co", company: "x" } }), env });
+    { body: { ...good, email: "c@d.co", hp_field: "x" } }), env });
   check("honeypot accepted but discarded", r.status === 200 && env.WAITLIST.puts === puts);
 
   r = await contactPost({ request: req("https://datumlaboratories.com/api/contact",
@@ -248,14 +248,14 @@ console.log("quote POST");
   await eq("foreign origin wrote nothing", env.WAITLIST.puts, 0);
 
   r = await quotePost({
-    request: quoteReq({ name: "A", shop: "S", email: "a@b.co", company: "AcmeCorp" }), env });
+    request: quoteReq({ name: "A", shop: "S", email: "a@b.co", hp_field: "AcmeCorp" }), env });
   await eq("honeypot -> 200", r.status, 200);
   await eq("honeypot stored nothing", env.WAITLIST.puts, 0);
 
   // ...and the honeypot must be checked BEFORE validation, or a bot learns
   // which of its fields were wrong.
   r = await quotePost({
-    request: quoteReq({ name: "", shop: "", email: "nope", company: "AcmeCorp" }), env });
+    request: quoteReq({ name: "", shop: "", email: "nope", hp_field: "AcmeCorp" }), env });
   await eq("honeypot short-circuits validation", r.status, 200);
 
   r = await quotePost({
@@ -542,6 +542,95 @@ const paidSession = {
   globalThis.fetch = realFetch;
 }
 
+// ── holds, resumable webhook, test mode, Payment Links, refunds ──────────
+console.log("holds and webhook recovery");
+{
+  const kv = new FakeKV();
+  await kv.put("stock:diy-kit", "3");
+  const env = { STRIPE_SECRET_KEY: "sk_test_x", STRIPE_WEBHOOK_SECRET: "whsec_test", WAITLIST: kv,
+                RESEND_API_KEY: "re_x", ORDER_NOTIFY_TO: "o@x.co" };
+  let n = 0;
+  const calls = fakeFetch((url) => url.includes("stripe.com")
+    ? new Response(JSON.stringify({ id: "cs_h" + (++n), url: "https://checkout.stripe.com/x" }), { status: 200 })
+    : new Response("{}", { status: 200 }));
+
+  // Open checkouts hold stock and the founding price, so 40 tabs can't all get $29.
+  let r = await checkoutPost({ request: buy({ sku: "diy-kit", quantity: 2 }), env });
+  await eq("first checkout opens", r.status, 200);
+  const sent = new URLSearchParams(calls.at(-1).init.body);
+  check("session expires in about 31 minutes",
+    Math.abs(Number(sent.get("expires_at")) - (Date.now() / 1000 + 31 * 60)) < 5);
+  r = await checkoutPost({ request: buy({ sku: "diy-kit", quantity: 2 }), env });
+  await eq("held units can't be sold twice", (await parse(r)).error, "not_enough_stock");
+  let info = await (await checkoutGet({ request: new Request("https://x/api/checkout?sku=diy-kit"), env })).json();
+  await eq("founding count shown net of open checkouts", info.founding.left, 23);
+
+  // Paying releases the hold and counts the sale once.
+  const paid = JSON.parse(JSON.stringify(paidSession));
+  paid.data.object.id = "cs_h1"; paid.data.object.metadata.tier = "founding";
+  paid.data.object.payment_intent = "pi_h1"; paid.livemode = true;
+  r = await hook(paid, env);
+  await eq("paid session recorded", (await parse(r)).result, "recorded");
+  info = await (await checkoutGet({ request: new Request("https://x/api/checkout?sku=diy-kit"), env })).json();
+  await eq("…hold released, sale counted (25 - 2 sold)", info.founding.left, 23);
+  await eq("…stock down by 2", await kv.get("stock:diy-kit"), "1");
+
+  // Expired session gives its hold back.
+  await checkoutPost({ request: buy({ sku: "diy-kit", quantity: 1 }), env });
+  r = await hook({ id: "evt_x", type: "checkout.session.expired", data: { object: { id: "cs_h2", metadata: { sku: "diy-kit" } } } }, env);
+  await eq("expired session released", (await parse(r)).result, "released");
+  r = await checkoutPost({ request: buy({ sku: "diy-kit", quantity: 1 }), env });
+  await eq("…so the last unit can be bought again", r.status, 200);
+
+  // A failed email must make Stripe retry, and the retry must finish the job.
+  const kv2 = new FakeKV(); await kv2.put("stock:diy-kit", "10");
+  const env2 = { ...env, WAITLIST: kv2 };
+  let failMail = true;
+  fakeFetch(() => new Response("{}", { status: failMail ? 500 : 200 }));
+  const p2 = JSON.parse(JSON.stringify(paidSession)); p2.data.object.id = "cs_r1";
+  r = await hook(p2, env2);
+  await eq("email failure -> 500 so Stripe retries", r.status, 500);
+  await eq("…stock already counted once", await kv2.get("stock:diy-kit"), "8");
+  failMail = false;
+  r = await hook(p2, env2);
+  await eq("retry finishes (not 'duplicate')", (await parse(r)).result, "recorded");
+  await eq("…without counting stock twice", await kv2.get("stock:diy-kit"), "8");
+
+  // Test-mode purchases don't touch the real counts or the order export.
+  const mailLog = fakeFetch(() => new Response("{}", { status: 200 }));
+  const t = JSON.parse(JSON.stringify(paidSession));
+  t.livemode = false; t.data.object.id = "cs_t1"; t.data.object.metadata.tier = "founding";
+  await hook(t, env2);
+  await eq("test order leaves stock alone", await kv2.get("stock:diy-kit"), "8");
+  check("…and the founding count", !(await kv2.get("sold:diy-kit:founding")));
+  check("…stored apart from real orders", (await kv2.get("testorder:cs_t1")) && !(await kv2.get("order:cs_t1")));
+  check("…and the email says TEST", JSON.parse(mailLog.at(-1).init.body).subject.startsWith("[TEST]"));
+
+  // A Payment Link (no catalog SKU) is a payment, not a kit order.
+  const pl = JSON.parse(JSON.stringify(paidSession));
+  pl.data.object.id = "cs_pl"; pl.data.object.metadata = {}; pl.data.object.amount_total = 12100;
+  await hook(pl, env2);
+  await eq("payment link leaves stock alone", await kv2.get("stock:diy-kit"), "8");
+  check("…and is emailed as a payment",
+    JSON.parse(mailLog.at(-1).init.body).subject === "Payment received — Payment Link or other checkout ($121.00)");
+
+  // Full refund puts the units back; repeated delivery doesn't double it.
+  const fr = JSON.parse(JSON.stringify(paidSession));
+  fr.data.object.id = "cs_f1"; fr.data.object.metadata.tier = "founding"; fr.data.object.payment_intent = "pi_f1";
+  await hook(fr, env2);
+  await eq("founding sale counted", await kv2.get("sold:diy-kit:founding"), "2");
+  const refund = { id: "evt_rf", type: "charge.refunded", data: { object: {
+    payment_intent: "pi_f1", amount: 8300, amount_refunded: 8300, refunded: true, currency: "usd" } } };
+  r = await hook(refund, env2);
+  await eq("full refund handled", (await parse(r)).result, "refunded");
+  await eq("…founding units returned", await kv2.get("sold:diy-kit:founding"), "0");
+  await eq("…stock returned", await kv2.get("stock:diy-kit"), "8");
+  await eq("…order marked refunded", JSON.parse(await kv2.get("order:cs_f1")).status, "refunded");
+  r = await hook(refund, env2);
+  await eq("…a repeat delivery changes nothing", await kv2.get("stock:diy-kit"), "8");
+  globalThis.fetch = realFetch;
+}
+
 // ── trial requests: stored AND emailed, so a lead can't sit unseen in KV ───
 console.log("trial");
 {
@@ -565,7 +654,7 @@ console.log("trial");
   await eq("repeat within a minute -> 429", r.status, 429);
 
   const puts = env.WAITLIST.puts, sent = calls.length;
-  r = await trialPost({ request: req(url, { body: { ...good, email: "bot@x.co", website: "http://spam" } }), env });
+  r = await trialPost({ request: req(url, { body: { ...good, email: "bot@x.co", hp_field: "http://spam" } }), env });
   check("honeypot: ok, nothing stored or sent", r.status === 200 && env.WAITLIST.puts === puts && calls.length === sent);
 
   r = await trialPost({ request: req(url, { body: { ...good, email: "a@b.co", business: "" } }), env });

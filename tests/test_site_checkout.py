@@ -173,7 +173,7 @@ def test_trial_form_is_wired_and_reachable():
     request must reach the owner by email (contact.js only stores to KV)."""
     pilot = (SITE / "pilot.html").read_text(encoding="utf-8")
     assert 'id="trialForm"' in pilot and 'fetch("/api/trial"' in pilot
-    for field in ("business", "email", "use", "units", "website"):
+    for field in ("business", "email", "use", "units", "hp_field"):
         assert f'name="{field}"' in pilot, field
     assert "mailto:" in pilot, "keep an email fallback beside the form"
     fn = (REPO / "functions" / "api" / "trial.js").read_text(encoding="utf-8")

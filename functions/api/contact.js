@@ -34,7 +34,7 @@ export async function onRequestPost({ request, env }) {
         email: form.get("email"),
         service: form.get("service"),
         message: form.get("message"),
-        company: form.get("company"),
+        hp_field: form.get("hp_field"),
       };
     }
   } catch (e) {
@@ -45,7 +45,7 @@ export async function onRequestPost({ request, env }) {
   const message = clip(data.message, 5000);
   const name = clip(data.name, 200);
   const service = clip(data.service, 80);
-  const trap = clip(data.company, 80);
+  const trap = clip(data.hp_field, 80);
 
   // Honeypot — see waitlist.js. Report success so the bot moves on.
   if (trap) return json({ ok: true, stored: true });

@@ -455,7 +455,7 @@
              display:none (cruder bots skip hidden fields but fill what is in the DOM);
              aria-hidden + tabindex=-1 keeps it out of the tab order and off screen
              readers. /api/quote discards any submission that fills it. -->
-        <input type="text" id="qCompany" name="company" tabindex="-1" aria-hidden="true"
+        <input type="text" id="qHp" name="hp_field" tabindex="-1" aria-hidden="true"
                autocomplete="off" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
         <button type="submit" class="btn signal" id="qSubmit" style="width:100%;">Send for a quote</button>
         <!-- The one element say() writes into: status and errors both land here, so it is
@@ -982,7 +982,7 @@
     fd.append("description", document.getElementById("qDesc").value.trim());
     // Honeypot, always sent — same field name the waitlist and contact forms use, so the
     // server can discard anything that filled it.
-    fd.append("company", document.getElementById("qCompany").value);
+    fd.append("hp_field", document.getElementById("qHp").value);
     var angles = [];
     keys.forEach(function (k) { fd.append("photos", photos[k].blob, photos[k].name); angles.push(photos[k].angle || LABEL[k]); });
     fd.append("angles", JSON.stringify(angles));

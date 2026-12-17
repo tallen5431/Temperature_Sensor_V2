@@ -19,6 +19,7 @@
 import { CATALOG, priceFor, shippingFor } from "./_catalog.js";
 import { allowedHostsFor, exportRecords, isAllowedOrigin, json, timingSafeEqual }
   from "./_shared.js";
+import { addHold, heldUnits, SESSION_TTL_SEC } from "./_holds.js";
 
 const RATE_LIMIT = 10;                      // checkout starts per IP per minute
 
@@ -44,11 +45,14 @@ export function stripeForm(obj, prefix, out) {
 }
 
 // The Checkout Session for `qty` of `item`, as Stripe wants it.
-export function sessionParams(sku, item, qty, origin, env, price) {
+export function sessionParams(sku, item, qty, origin, env, price, expiresAt) {
   const ship = item.shipping;
   const p = price || { unit_amount: item.unit_amount, tier: "regular" };
   return {
     mode: "payment",
+    // Short-lived, so a held unit (see _holds.js) and a founding price are not
+    // kept for Stripe's default 24 hours by someone who wandered off.
+    ...(expiresAt ? { expires_at: expiresAt } : {}),
     line_items: [{
       quantity: qty,
       price_data: {
@@ -98,20 +102,24 @@ async function rateLimited(env, ip) {
   return false;
 }
 
-// Units left, or null when the product has no stock count set.
-export async function stockLeft(env, sku) {
+// Units left after open checkouts' holds, or null when the product has no
+// stock count set. `held` may be passed in to save a KV read.
+export async function stockLeft(env, sku, held) {
   if (!env.WAITLIST) return null;
   const raw = await env.WAITLIST.get("stock:" + sku);
   if (raw === null || raw === undefined || raw === "") return null;
   const n = parseInt(raw, 10);
-  return Number.isFinite(n) ? n : null;
+  if (!Number.isFinite(n)) return null;
+  const h = held || await heldUnits(env, sku);
+  return n - h.all;
 }
 
-// Founding-price units still unsold, or null when they are not being counted.
-export async function foundingLeft(env, sku, item) {
+// Founding-price units neither sold nor held, or null when they are not being counted.
+export async function foundingLeft(env, sku, item, held) {
   if (!item.founding || !env.WAITLIST) return null;
   const sold = parseInt((await env.WAITLIST.get(`sold:${sku}:founding`)) || "0", 10);
-  return Math.max(0, item.founding.units - (Number.isFinite(sold) ? sold : 0));
+  const h = held || await heldUnits(env, sku);
+  return Math.max(0, item.founding.units - (Number.isFinite(sold) ? sold : 0) - h.founding);
 }
 
 // POST /api/checkout  { sku, quantity }
@@ -142,20 +150,22 @@ export async function onRequestPost({ request, env }) {
   if (await rateLimited(env, request.headers.get("cf-connecting-ip"))) {
     return json({ ok: false, error: "too_many_requests" }, 429);
   }
-  const left = await stockLeft(env, sku);
+  const held = await heldUnits(env, sku);
+  const left = await stockLeft(env, sku, held);
   if (left !== null && left < qty) {
     return json({ ok: false, error: left <= 0 ? "sold_out" : "not_enough_stock", left: Math.max(0, left) }, 409);
   }
 
-  const price = priceFor(item, qty, await foundingLeft(env, sku, item));
+  const price = priceFor(item, qty, await foundingLeft(env, sku, item, held));
   const origin = new URL(request.url).origin;
+  const expiresAt = Math.floor(Date.now() / 1000) + SESSION_TTL_SEC;
   let res;
   try {
     res = await fetch("https://api.stripe.com/v1/checkout/sessions", {
       method: "POST",
       headers: { authorization: "Bearer " + env.STRIPE_SECRET_KEY,
                  "content-type": "application/x-www-form-urlencoded" },
-      body: stripeForm(sessionParams(sku, item, qty, origin, env, price)).toString(),
+      body: stripeForm(sessionParams(sku, item, qty, origin, env, price, expiresAt)).toString(),
     });
   } catch (e) {
     console.error("checkout: Stripe unreachable", e);
@@ -167,6 +177,11 @@ export async function onRequestPost({ request, env }) {
     console.error("checkout: Stripe refused", res.status, JSON.stringify(body.error || body));
     return json({ ok: false, error: "checkout_unavailable" }, 502);
   }
+  try {
+    await addHold(env, sku, body.id, qty, price.tier === "founding", expiresAt + 120);
+  } catch (e) {
+    console.error("checkout: could not record hold", e);   // sell anyway; holds are a guard
+  }
   return json({ ok: true, url: body.url });
 }
 
@@ -174,8 +189,9 @@ export async function onRequestPost({ request, env }) {
 export async function productInfo(env, sku) {
   const item = Object.prototype.hasOwnProperty.call(CATALOG, sku) ? CATALOG[sku] : null;
   if (!item) return null;
-  const left = await foundingLeft(env, sku, item);
-  const stock = await stockLeft(env, sku);
+  const held = item.available ? await heldUnits(env, sku) : { all: 0, founding: 0 };
+  const left = await foundingLeft(env, sku, item, held);
+  const stock = await stockLeft(env, sku, held);
   return {
     ok: true, sku: sku, name: item.name,
     available: Boolean(item.available) && (stock === null || stock > 0),
