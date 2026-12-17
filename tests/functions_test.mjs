@@ -549,7 +549,7 @@ console.log("trial");
   const calls = fakeFetch(() => new Response("{}", { status: 200 }));
   const env = { WAITLIST: new FakeKV(), RESEND_API_KEY: "re_x", QUOTE_NOTIFY_TO: "owner@x.co", WAITLIST_TOKEN: "t" };
   const good = { business: "Joe's <Diner>", name: "Joe", email: "joe@diner.co", use: "walk-in", units: "3",
-                 location: "Macon, GA", message: "Compressor died in July" };
+                 location: "Macon, GA", source: "referral", message: "Compressor died in July" };
 
   let r = await trialPost({ request: req(url, { body: good }), env });
   let j = await parse(r);
@@ -558,6 +558,7 @@ console.log("trial");
   await eq("email goes to the owner", mail.to[0], "owner@x.co");
   await eq("reply goes straight to the business", mail.reply_to, "joe@diner.co");
   await eq("subject names business and units", mail.subject, "Trial request — Joe's <Diner> (3 units)");
+  check("email says how they heard", mail.html.includes("Heard via") && mail.html.includes("referral"));
   check("email body is escaped", mail.html.includes("Joe&#39;s &lt;Diner&gt;") && !mail.html.includes("<Diner>"));
 
   r = await trialPost({ request: req(url, { body: good }), env });
@@ -577,10 +578,13 @@ console.log("trial");
   r = await trialPost({ request: req(url, { body: { ...good, email: "u@v.co", use: "<script>" } }), env });
   const stored = [...env.WAITLIST.store.entries()].filter(([k]) => k.startsWith("trial:")).map(([, v]) => JSON.parse(v.value));
   check("unknown use falls back to other", stored.some((x) => x.email === "u@v.co" && x.use === "other"));
+  r = await trialPost({ request: req(url, { body: { ...good, email: "s@v.co", source: "<b>" } }), env });
+  const all = [...env.WAITLIST.store.entries()].filter(([k]) => k.startsWith("trial:")).map(([, v]) => JSON.parse(v.value));
+  check("unknown source is dropped", all.some((x) => x.email === "s@v.co" && x.source === ""));
 
   r = await trialGet({ request: new Request(url + "?token=t"), env });
   j = await parse(r);
-  await eq("export lists stored requests", j.count, 2);
+  await eq("export lists stored requests", j.count, 3);
   r = await trialGet({ request: new Request(url + "?token=wrong"), env });
   await eq("export needs the token", r.status, 403);
 

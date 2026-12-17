@@ -13,6 +13,10 @@
 > so drop the battery — you get always-on live readings and instant alerts with **no lithium liability**
 > and nothing to swap. The battery (Portable) version is for portable/homelab use, not fixed installs.
 >
+> **Paperwork:** both sign [`LOANER_AGREEMENT.md`](LOANER_AGREEMENT.md) at install (two printed
+> copies), and fill in its pilot log. It covers ownership, return, damage, and that the monitoring
+> is a safeguard, not a guarantee against lost stock.
+>
 > **Before you leave the install** (Settings → Reliability & access, then Alerts):
 > 1. **Login on** — a restaurant's Wi-Fi is shared with staff and often guests.
 > 2. **Outside check-in on** (healthchecks.io), alerting *you* as well as the owner — if the

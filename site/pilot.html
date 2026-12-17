@@ -332,6 +332,7 @@
   .tf-grid input:focus-visible, .tf-grid select:focus-visible, .tf-grid textarea:focus-visible { outline:2px solid var(--signal); outline-offset:1px; }
   .tf-trap { position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
   .trial-form .cta-row { margin-top:18px; }
+  .tf-fine { margin:10px 0 0; font-size:13px; color:var(--slate); }
   .tf-msg { margin-top:12px; min-height:1.4em; font-weight:600; }
   .tf-msg.ok { color:var(--ok); } .tf-msg.err { color:var(--alert); }
   @media (max-width:640px) { .tf-grid { grid-template-columns:1fr; } }
@@ -527,6 +528,18 @@
             </label>
             <label>How many units?<input name="units" inputmode="numeric" maxlength="20" placeholder="e.g. 3"></label>
             <label class="tf-wide">City / state<input name="location" maxlength="120" autocomplete="address-level2"></label>
+            <label class="tf-wide">How did you hear about Setpoint? (optional)
+              <select name="source">
+                <option value="">Choose one</option>
+                <option value="search">Google or another search</option>
+                <option value="referral">A friend or colleague</option>
+                <option value="visit">Visit or flyer from Datum Labs</option>
+                <option value="email">An email from Datum Labs</option>
+                <option value="social">Social media or a forum</option>
+                <option value="supplier">Equipment supplier or repair tech</option>
+                <option value="other">Somewhere else</option>
+              </select>
+            </label>
             <label class="tf-wide">Anything else? (optional)<textarea name="message" rows="3" maxlength="2000" placeholder="Best time to call, what went wrong last time, Wi-Fi situation&hellip;"></textarea></label>
             <label class="tf-trap" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
           </div>
@@ -534,6 +547,7 @@
             <button type="submit" class="btn signal" id="trialBtn">Request my free trial &rarr;</button>
             <a href="mailto:thomas.allen@datumlaboratories.com?subject=Walk-in%20monitoring%20pilot&amp;body=Hi%20Thomas%2C%0A%0AI%27d%20like%20to%20talk%20about%20the%2030-day%20pilot.%0A%0ARestaurant%3A%20%0ANumber%20of%20coolers%2Ffreezers%20to%20cover%3A%20%0ABest%20time%20to%20reach%20me%3A%20%0A" class="btn ghost">Or email me directly</a>
           </div>
+          <p class="tf-fine">I only use this to reply to you. <a href="/policies#privacy">Privacy</a>.</p>
           <p class="tf-msg" id="trialMsg" role="status" aria-live="polite"></p>
         </form>
       </div>
@@ -554,6 +568,7 @@
         <a href="/roi-calculator">ROI calculator</a>
         <a href="/about">About</a>
         <a href="https://setpoint.datumlaboratories.com">Setup &amp; flashing</a>
+        <a href="/policies">Returns &amp; privacy</a>
       </div>
     </div>
     <p class="fineprint">Pilot units are supplied as <b>loaner evaluation equipment</b> and remain the property of Datum Labs; they are not sold. Setpoint is a Wi-Fi temperature sensor with threshold alarms and a temperature-logging aid &mdash; not a certified medical, food-safety or life-safety device, not a validated critical-control device, and not certified to EN&nbsp;12830 or any equivalent. Probe accuracy is &plusmn;0.5&nbsp;&deg;C typical from &minus;10 to +85&nbsp;&deg;C and &plusmn;2&nbsp;&deg;C outside that band, uncalibrated. It does not replace required manual checks or official records. &copy; 2026 Datum Laboratories LLC.</p>

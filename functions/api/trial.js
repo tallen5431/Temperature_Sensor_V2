@@ -17,7 +17,8 @@ import { json, clip, timingSafeEqual, isAllowedOrigin, allowedHostsFor,
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const THROTTLE_SEC = 60;
 export const USES = ["walk-in", "freezer", "fridge", "server-room", "lab", "pharmacy", "greenhouse", "other"];
-const FIELDS = ["business", "name", "email", "phone", "use", "units", "location", "message", "website"];
+export const SOURCES = ["search", "referral", "visit", "email", "social", "supplier", "other"];
+const FIELDS = ["business", "name", "email", "phone", "use", "units", "location", "source", "message", "website"];
 
 export async function onRequestPost({ request, env }) {
   if (!isAllowedOrigin(request, allowedHostsFor(request, env))) {
@@ -48,6 +49,8 @@ export async function onRequestPost({ request, env }) {
     use: USES.includes(clip(data.use, 20)) ? clip(data.use, 20) : "other",
     units: clip(data.units, 20),
     location: clip(data.location, 120),
+    // How they found you: the one number that says which outreach works.
+    source: SOURCES.includes(clip(data.source, 20)) ? clip(data.source, 20) : "",
     message: clip(data.message, 2000),
   };
   if (!rec.business) return json({ ok: false, error: "missing_business" }, 422);
@@ -79,7 +82,7 @@ export async function onRequestPost({ request, env }) {
 
   const rows = [["Business", rec.business], ["Name", rec.name], ["Email", rec.email],
                 ["Phone", rec.phone], ["Monitoring", rec.use], ["Units", rec.units],
-                ["Location", rec.location], ["Notes", rec.message]]
+                ["Location", rec.location], ["Heard via", rec.source], ["Notes", rec.message]]
     .filter(([, v]) => v)
     .map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#666">${k}</td><td>${escapeHtml(v)}</td></tr>`)
     .join("");

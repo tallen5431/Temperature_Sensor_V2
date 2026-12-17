@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Website: a returns, shipping and privacy page (`/policies`).** 30-day returns on
+  unused kits, free replacement of missing or dead-on-arrival parts, US shipping in 3–5
+  business days, custom-part terms, free trial loaners, and what's collected and who
+  handles it. Linked from every page's footer, the buy page, the order page and the
+  trial form; a test keeps its shipping figures in step with the checkout catalog.
+- **Trial form asks how they heard about Setpoint**, and the email you get says it.
+- **`docs/LOANER_AGREEMENT.md`**: a one-page loan agreement for free pilots (ownership,
+  return, damage, "a safeguard, not a guarantee", liability cap, FCC status) with a
+  pilot log. A draft for a one-time attorney review.
 - **Website: businesses can request a free trial unit in one step.** `/pilot` has a
   short form (business, email, what to monitor, how many units, location) that posts
   to the new `/api/trial` and emails each request to you with reply-to set to the

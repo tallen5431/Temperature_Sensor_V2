@@ -176,3 +176,20 @@ def test_trial_form_is_wired_and_reachable():
     assert "sendEmail(" in fn
     for page in ("index.html", "walk-in-cooler.html"):
         assert 'href="/pilot#book"' in (SITE / page).read_text(encoding="utf-8"), page
+
+
+def test_policies_page_is_linked_and_matches_the_store():
+    """Stripe expects a visible refund, shipping and contact policy, and every
+    form collects personal details, so the policies page must be reachable from
+    every page a customer lands on, and must not promise different shipping
+    than checkout charges."""
+    pages = _pages()
+    pol = pages["policies.html"]
+    for anchor in ("returns", "shipping", "custom", "trials", "privacy", "contact"):
+        assert f'id="{anchor}"' in pol, anchor
+    assert f"${SHIP_FIRST // 100} for the first kit and ${SHIP_EACH // 100} for each extra" in pol
+    assert "3&ndash;5 business days" in pol and "3–5 business days" in pages["order-complete.html"]
+    missing = [n for n in pages if n not in ("404.html", "policies.html")
+               and 'href="/policies' not in pages[n]]
+    assert not missing, f"no link to /policies on: {missing}"
+    assert 'href="/policies#privacy"' in pages["pilot.html"], "trial form needs a privacy link"
