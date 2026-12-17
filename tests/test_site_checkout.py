@@ -39,6 +39,10 @@ def test_nothing_links_to_tindie_any_more():
     to a listing that should be hidden (Tindie's exclusivity rule), and loses the
     customer's email to a marketplace."""
     hits = [n for n, s in _pages().items() if "tindie.com" in s]
+    # The setup site (setpoint.datumlaboratories.com, web/) is where kit buyers
+    # land from the QR code; its "Store" link was still pointing at Tindie.
+    hits += [f"web/{p.relative_to(REPO / 'web')}" for p in (REPO / "web").rglob("*.html")
+             if "tindie.com" in p.read_text(encoding="utf-8")]
     assert not hits, f"still linking to Tindie: {hits}"
 
 

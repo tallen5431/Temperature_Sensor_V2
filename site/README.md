@@ -7,8 +7,8 @@ deliberate.
 | Page | Serves | Primary call to action |
 |---|---|---|
 | `index.html` | Product overview, all audiences | DIY kit ($39, `/buy`) |
-| `pilot.html` | **Restaurant owners — the highest-value offer available today** | Book the free 30-day loaner pilot |
-| `walk-in-cooler.html` | Restaurants searching for cooler/freezer monitoring | Book the pilot (kit demoted to secondary) |
+| `pilot.html` | **Restaurant owners — the highest-value offer available today** | Request a free trial (form &rarr; `/api/trial`, emailed to you) |
+| `walk-in-cooler.html` | Restaurants searching for cooler/freezer monitoring | Request a free trial on `/pilot#book` (kit demoted to secondary) |
 | `freezer-alarm.html` | Consumers/prosumers searching freezer & fridge terms | DIY kit |
 | `field-test.html` | Sceptical technical buyers — trust asset | Read, then kit |
 | `roi-calculator.html` | Kitchen operators pricing the risk | Walk-in cooler / pilot |

@@ -97,6 +97,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The setup site's "Store" link still went to Tindie.** It now goes to
+  datumlaboratories.com/buy, and the no-Tindie test covers `web/` too.
+- **`/policies` now matches `docs/RETURNS.md` and `docs/WARRANTY.md`.** It had promised
+  replacement of kit parts that fail within 90 days, which the warranty doesn't offer,
+  and left out the return authorization and non-refundable original shipping.
+- **`PRIVACY.md` lists every optional feature that sends data out**: phone alerts
+  (ntfy, Pushover, Discord), the outside check-in, multi-site forwarding and MQTT, and
+  points website visitors to the website privacy section.
+
 - **ntfy, Pushover and Discord webhooks did not deliver.** Settings called all
   three "Recognised — alerts will post there as messages", but the hub sent each
   the same Slack-style JSON: ntfy displayed it as raw JSON, and Pushover and
