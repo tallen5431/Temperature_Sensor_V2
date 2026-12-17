@@ -43,7 +43,7 @@ resilience for very little money.
 
 | | During a power cut |
 |---|---|
-| **Keeps reading and storing** | **Yes**, but the buffer is finite and a Fixed unit fills it fast. `BUFFER_MAX_BYTES` = 1.9 MB at 56 bytes a reading = **34,742 readings**. A Fixed unit runs an interval *below* `DEEP_SLEEP_MIN_MS` (10 s) by definition, so at 5 s that is **2 days**, at 10 s **4 days**. Only at Portable-style intervals does it stretch — 24 days at 1 min, 121 days at 5 min. Once full, the oldest readings are what you lose. |
+| **Keeps reading and storing** | **Yes**, but the buffer is finite and a Fixed unit fills it fast. `BUFFER_MAX_BYTES` = 1.9 MB at 56 bytes a reading = **34,742 readings**. A Fixed unit runs an interval *below* `DEEP_SLEEP_MIN_MS` (10 s) by definition, so at 5 s that is **2 days**, at 10 s **4 days**. Only at Portable-style intervals does it stretch — 24 days at 1 min, 121 days at 5 min. Once full, **new readings are dropped** and the buffered ones are kept, so the record stops at the moment the buffer filled until the hub is back. |
 | **Keeps alerting** | **No.** The hub PC and the Wi-Fi access point are on the same failed mains. The probe cannot reach anything, so nobody is notified until power returns. |
 | **Backfills afterwards** | **Yes.** On reconnect it drains the buffer through `/api/ingest_csv`, so the outage appears in the history with its real timestamps rather than as a hole. |
 
