@@ -7,8 +7,12 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, which has no Python 3.9, and the
+    # hub still supports 3.9 (pyproject requires-python >= 3.9).
+    runs-on: ubuntu-24.04
     strategy:
+      # One version failing must not cancel the other's results.
+      fail-fast: false
       matrix:
         python-version: ["3.9", "3.12"]
     steps:
