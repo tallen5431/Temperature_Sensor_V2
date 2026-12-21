@@ -30,3 +30,31 @@ jobs:
 
       - name: Run tests
         run: pytest
+
+  # Compiles the probe firmware on every push, so a firmware change is known to
+  # build before it reaches main (where deploy-flasher.yml publishes it). Same
+  # pinned core, libraries and board as the flasher deploy.
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install arduino-cli
+        uses: arduino/setup-arduino-cli@v2
+      - name: Install pinned ESP32 core + libraries
+        run: |
+          retry() {
+            for delay in 0 10 30 60; do
+              sleep "$delay"
+              "$@" && return 0
+              echo "::warning::attempt failed: $*"
+            done
+            return 1
+          }
+          retry arduino-cli core update-index
+          retry arduino-cli core install esp32:esp32@3.3.12
+          retry arduino-cli lib install \
+            "WiFiManager@2.0.17" "ArduinoJson@6.21.6" "OneWire@2.3.8" "DallasTemperature@4.0.6"
+      - name: Compile
+        run: |
+          arduino-cli compile --warnings default \
+            --fqbn esp32:esp32:esp32c3:PartitionScheme=no_ota esp32_temp_probe

@@ -13,7 +13,7 @@ offline buffer, NTP time). The former PlatformIO project (`platformio.ini` +
 
 - **MCU:** ESP32-C3 SuperMini (WROOM-32/-32E works as a fallback build target)
 - **Toolchain:** Arduino (Arduino IDE or `arduino-cli`) — **not** PlatformIO
-- **Firmware version:** 2.9.5 · **Protocol:** 1
+- **Firmware version:** 2.9.6 · **Protocol:** 1
 - **Sensor:** DS18B20 (1-Wire) — the **only** sensor in the current firmware
 - **Power:** rechargeable-lithium battery; deep-sleeps between readings for long
   battery life
@@ -31,9 +31,14 @@ Install the Arduino ESP32 core and the sketch's libraries. With `arduino-cli`:
 
 ```bash
 arduino-cli core update-index
-arduino-cli core install esp32:esp32
-arduino-cli lib install WiFiManager ArduinoJson@6.21.6 OneWire DallasTemperature
+arduino-cli core install esp32:esp32@3.3.12
+arduino-cli lib install WiFiManager@2.0.17 ArduinoJson@6.21.6 OneWire@2.3.8 DallasTemperature@4.0.6
 ```
+
+These are pinned to the exact versions the published image is built with (the
+flasher deploy and CI use the same pins). Change them together, in
+`.github/workflows/deploy-flasher.yml`, `.github/workflows/ci.yml`,
+`firmware/factory_flash.py` and `docs/QC_CHECKLIST.md`, and bench-test the result.
 
 Libraries used by the sketch:
 
