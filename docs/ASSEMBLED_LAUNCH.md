@@ -24,7 +24,7 @@ without it fails the test suite on purpose.
 ## Launch day, in order
 
 1. **Pass the FCC test** (`COMPLIANCE.md` covers what the lab tests and how to pick one):
-   2–3 units of the final build, in the final enclosure, on firmware 2.9.6.
+   2–3 units of the final build, in the final enclosure, on firmware 2.9.5.
 2. **Record the SDoC.** Copy the template below to `docs/compliance/SDOC.md`,
    fill every field from the signed lab report, and file the report PDF itself
    with your business records (not in this public repo).
@@ -75,7 +75,7 @@ Statement:          This device complies with part 15 of the FCC Rules.
 Test lab:           [lab name, city]
 Test report no.:    [number]          Date: [YYYY-MM-DD]
 Hardware revision:  Rev 2 [board revision], enclosure [version]
-Firmware:           2.9.6
+Firmware:           2.9.5
 
 Responsible party (US):
                     Datum Laboratories LLC

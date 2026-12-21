@@ -60,11 +60,9 @@ jobs:
             return 1
           }
           retry arduino-cli core update-index
-          # Pinned: the exact versions 2.9.5 was built and shipped with. An
-          # unpinned install made the published image depend on build day.
-          retry arduino-cli core install esp32:esp32@3.3.12
+          retry arduino-cli core install esp32:esp32
           retry arduino-cli lib install \
-            "WiFiManager@2.0.17" "ArduinoJson@6.21.6" "OneWire@2.3.8" "DallasTemperature@4.0.6"
+            "WiFiManager" "ArduinoJson@6.21.6" "OneWire" "DallasTemperature"
 
       - name: Install esptool
         run: pip install --quiet esptool

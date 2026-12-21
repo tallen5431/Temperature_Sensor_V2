@@ -83,11 +83,7 @@ and medium severity, but a maker shipping to customers should plan to address th
    trust boundary as discovery itself (any LAN host can act as a hub). **There is currently no way to
    lock this down on the probe** — a per-device provision secret (`X-Provision-Secret`) is a reserved,
    unimplemented idea, not a setting you can switch on, so treat probe placement on a trusted network
-   as the control. Since firmware 2.9.6 a **web page** can no longer do it from the
-   user's browser: `/provision` accepts only `Content-Type: application/json` and sends no
-   CORS headers, so a cross-origin page can neither post a text/plain body (which needs no
-   preflight) nor pass the preflight a JSON body needs. Before 2.9.6 any site visited
-   from the LAN could repoint a probe. Note the probe's HTTP surface
+   as the control. Note the probe's HTTP surface
    is small (`GET /`, `/whoami`, `/status`; `POST /provision`); Wi-Fi credentials are entered only
    through the WiFiManager captive portal, which runs during SoftAP setup, not in station mode.
 

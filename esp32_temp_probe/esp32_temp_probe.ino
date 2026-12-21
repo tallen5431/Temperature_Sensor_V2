@@ -1,28 +1,4 @@
 // ESP32 + DS18B20 + WiFiManager + mDNS + OTA + WebServer
-// v2.9.6 — Fixes from the December 2026 review. NOT YET BENCH-VERIFIED: run
-//           docs/QC_CHECKLIST.md plus the 2.9.6 bench checks in CHANGELOG.md on
-//           real hardware before this image is shipped or deployed.
-//           * Radio-off wakes (threshold-watch sample wakes, Wi-Fi backoff
-//             skips) no longer start the web server. http.begin() opens a
-//             socket, and with the network stack never started (no WiFi.mode())
-//             that asserts in lwIP and resets the chip -- every sample wake.
-//             The server now starts only once the radio is on (startHttpIfRadio).
-//           * A failed report no longer makes every following sample wake a
-//             report wake. The report clock only reset on SUCCESS, so with the
-//             hub down and the router up the probe associated every sample
-//             (~15x the radio time). A failed attempt now retries after
-//             REPORT_RETRY_MS instead.
-//           * The cold-boot fail count is cleared by ANY successful connection,
-//             not only a cold boot's own. It counted lifetime misses, so three
-//             slow-router power cuts months apart opened the setup portal.
-//           * Deep-sleep wakes keep the system clock the RTC timer already
-//             carried through sleep, instead of overwriting it with
-//             epochAtSleep + sleep + millis(), which dropped the bootloader
-//             time every wake and ran the clock slow. The old reconstruction
-//             stays as the fallback when the clock is not valid on wake.
-//           * /provision requires Content-Type: application/json and no longer
-//             sends Access-Control-Allow-Origin, so a web page the user visits
-//             can't re-point the probe. The status page HTML-escapes server_url.
 // v2.9.5 — JSON buffer sizing, MEASURED this time rather than reasoned about.
 //           Compiling the real documents against ArduinoJson 6.21.6 showed
 //           /whoami needed 349 B against its declared 320 with the 128-char
@@ -202,13 +178,11 @@
 //           intervals WiFi modem sleep is used instead, keeping the web
 //           server fully responsive.
 //
-// Requires (Library Manager), pinned to what the published image is built with
-// (see firmware/README.md):
-//   - ESP32 Arduino core 3.3.12
-//   - WiFiManager by tzapu 2.0.17
-//   - ArduinoJson 6.21.6 (the JSON capacities below are measured against v6)
-//   - DallasTemperature 4.0.6 + OneWire 2.3.8
-//   - LittleFS (bundled with the ESP32 Arduino core)
+// Requires (Library Manager):
+//   - WiFiManager by tzapu
+//   - ArduinoJson  (v6 or v7)
+//   - DallasTemperature + OneWire
+//   - LittleFS (bundled with ESP32 Arduino core ≥ 2.0)
 //
 // Partition scheme (Arduino IDE → Tools → Partition Scheme):
 //   Recommended: "No OTA (2MB APP/2MB SPIFFS)"
@@ -261,7 +235,7 @@ inline void ledBlink(uint8_t n, uint16_t onMs = 60, uint16_t offMs = 120) {
 
 // ---------------- Identity --------------------------------------------------
 static const char* SENSOR_NAME = "Setpoint";
-static const char* FW_VERSION  = "2.9.6";
+static const char* FW_VERSION  = "2.9.5";
 
 // The setup SoftAP is intentionally OPEN (no password): it only exists during
 // first-time Wi-Fi setup and is torn down once the probe joins the home network,
@@ -394,12 +368,6 @@ static const uint32_t PORTAL_TIMEOUT_S = 180;
 // cycle the probe this many times to force setup mode.
 static const uint32_t COLD_FAIL_PORTAL_AFTER = 3;
 
-// After a report attempt FAILS (hub down, Wi-Fi down), the next attempt comes
-// this long later instead of on every following sample wake. Bounds how stale
-// a failed excursion report can get, without associating every minute all night
-// while the hub PC is off. Never longer than the report interval itself.
-static const uint32_t REPORT_RETRY_MS = 5UL * 60UL * 1000UL;
-
 // The hub's auto-provisioner only needs to reach the probe occasionally, so the
 // 3 s HTTP window isn't held on every deep-sleep wake: it's served for the first
 // WEBSERVER_WARMUP_WAKES (initial provisioning) and then every
@@ -510,10 +478,6 @@ RTC_DATA_ATTR static uint32_t rtc_wifiFailStreak = 0;       // consecutive deep-
 // Threshold watch, carried across deep sleep.
 RTC_DATA_ATTR static uint32_t rtc_msSinceReport  = 0;       // ms slept+worked since the last successful report
 RTC_DATA_ATTR static bool     rtc_inBreach       = false;   // was the last evaluated reading outside its limits?
-// True while the NVS cold-boot fail count is non-zero, so a successful
-// connection can clear it without an NVS read on every wake. Re-derived from
-// NVS on each cold boot (RTC memory doesn't survive power loss).
-RTC_DATA_ATTR static bool     rtc_coldFailPending = false;
 
 // ---------------- State -----------------------------------------------------
 static bool          g_timeValid     = false;
@@ -529,8 +493,6 @@ static bool          g_deepSleepMode = false;
 // Set in setup(): this wake exists only to read the sensor, so the radio was
 // never powered. loop() may still power it up if the reading crossed a limit.
 static bool          g_sampleOnlyWake = false;
-// The web server is started only once the radio is on (startHttpIfRadio).
-static bool          g_httpStarted   = false;
 static uint16_t      g_convMs        = 375;  // DS18B20 conversion wait; tracks cfg_res_bits (applyResolution)
 
 // ============================================================================
@@ -789,14 +751,6 @@ void saveColdFail(uint32_t n) {
   if (!prefs.begin("tscfg", false)) return;
   prefs.putUInt(COLD_FAIL_KEY, n);
   prefs.end();
-  rtc_coldFailPending = (n > 0);
-}
-
-// Call on EVERY successful association. The count is meant to be CONSECUTIVE
-// cold-boot misses; clearing it only on a cold boot's own success made it a
-// lifetime count. One flash write, and only when the count is non-zero.
-void clearColdFailOnConnect() {
-  if (rtc_coldFailPending) saveColdFail(0);
 }
 
 // ============================================================================
@@ -1068,7 +1022,7 @@ void bufferFlush() {
   bool useBatch = (burl.length() > 0);
 
   while (f.available()) {
-    if (g_httpStarted) http.handleClient();
+    http.handleClient();
 
     // Deep-sleep flush budget: a big backlog must not pin the probe awake for
     // minutes. Stop after ~FLUSH_BUDGET_MS; the checkpoint below means the
@@ -1168,60 +1122,20 @@ void bufferFlush() {
 // ============================================================================
 // HTTP helpers
 // ============================================================================
-// Escape text for the status page. server_url arrives over /provision and the
-// captive portal; printed raw, it could carry script into the page.
-String htmlEscape(const String& in) {
-  String out;
-  out.reserve(in.length() + 8);
-  for (size_t i = 0; i < in.length(); i++) {
-    char c = in[i];
-    switch (c) {
-      case '&':  out += "&amp;";  break;
-      case '<':  out += "&lt;";   break;
-      case '>':  out += "&gt;";   break;
-      case '"':  out += "&quot;"; break;
-      case '\'': out += "&#39;";  break;
-      default:   out += c;
-    }
-  }
-  return out;
-}
-
-// Start the web server, but only once the radio (and so the network stack) is
-// up. http.begin() opens a listening socket; on a radio-off wake nothing has
-// started lwIP, and the socket call asserts and resets the chip. Routes are
-// registered in setup() regardless; this only does the begin(), once.
-void startHttpIfRadio() {
-  if (g_httpStarted) return;
-  if (WiFi.getMode() == WIFI_OFF) return;
-  http.begin();
-  g_httpStarted = true;
-}
-
 void addCORS() {
   http.sendHeader("Access-Control-Allow-Origin",  "*");
   http.sendHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
   http.sendHeader("Access-Control-Allow-Headers", "Content-Type");
 }
 
-// The CORS header is per-route: /provision replies without it.
-void sendJSONCors(int code, const JsonDocument& doc, bool cors) {
+void sendJSON(int code, const JsonDocument& doc) {
   String out;
   serializeJson(doc, out);
-  if (cors) addCORS();
+  addCORS();
   http.send(code, "application/json", out);
 }
 
-void sendJSON(int code, const JsonDocument& doc) { sendJSONCors(code, doc, true); }
-
-// /provision's replies: no CORS headers, so no other web origin can read them.
-void sendProvisionJSON(int code, const JsonDocument& doc) { sendJSONCors(code, doc, false); }
-
 void handleOptions() { addCORS(); http.send(204); }
-
-// /provision's preflight: answered, but WITHOUT the CORS headers, so a browser
-// refuses to send a cross-origin POST. Only the hub (not a browser) provisions.
-void handleProvisionOptions() { http.send(204); }
 
 // ============================================================================
 // mDNS
@@ -1283,7 +1197,7 @@ void handleRoot() {
     + tempBlock
     + "<table>"
     + "<tr><td>ID</td><td><b>"       + g_probeId                          + "</b></td></tr>"
-    + "<tr><td>Server</td><td>"      + htmlEscape(cfg_server_url)         + "</td></tr>"
+    + "<tr><td>Server</td><td>"      + cfg_server_url                     + "</td></tr>"
     + "<tr><td>Interval</td><td>"    + String(cfg_interval)               + " ms</td></tr>"
     + "<tr><td>Time valid</td><td>"  + (g_timeValid ? "yes" : "no")       + "</td></tr>"
     + "<tr><td>WiFi RSSI</td><td>"   + String(WiFi.RSSI())                + " dBm</td></tr>"
@@ -1374,20 +1288,10 @@ void handleStatus() {
 }
 
 void handleProvision() {
-  if (http.method() == HTTP_OPTIONS) return handleProvisionOptions();
+  if (http.method() == HTTP_OPTIONS) return handleOptions();
   if (http.method() != HTTP_POST) {
     StaticJsonDocument<64> e; e["ok"] = false; e["error"] = "POST required";
-    return sendProvisionJSON(405, e);
-  }
-  // JSON only. A web page can POST text/plain cross-origin with no preflight,
-  // and the body was parsed whatever its type, so any site the user visited
-  // could re-point the probe at another server. The hub's provisioner always
-  // sends application/json (requests' json=).
-  String ctype = http.header("Content-Type");
-  ctype.toLowerCase();
-  if (ctype.indexOf("application/json") < 0) {
-    StaticJsonDocument<64> e; e["ok"] = false; e["error"] = "json required";
-    return sendProvisionJSON(415, e);
+    return sendJSON(405, e);
   }
 
   // 512, not 256. Under ArduinoJson v6 (the .ino header and firmware/README
@@ -1403,7 +1307,7 @@ void handleProvision() {
   DeserializationError err = deserializeJson(doc, http.arg("plain"));
   if (err) {
     StaticJsonDocument<64> e; e["ok"] = false; e["error"] = "bad json";
-    return sendProvisionJSON(400, e);
+    return sendJSON(400, e);
   }
 
   String   url      = doc["server_url"] | "";
@@ -1414,7 +1318,7 @@ void handleProvision() {
 
   if (url.length() == 0) {
     StaticJsonDocument<64> e; e["ok"] = false; e["error"] = "server_url required";
-    return sendProvisionJSON(400, e);
+    return sendJSON(400, e);
   }
 
   cfg_server_url = url;
@@ -1449,7 +1353,7 @@ void handleProvision() {
   out["server_url"]  = cfg_server_url;
   out["interval_ms"] = cfg_interval;
   out["resolution_bits"] = cfg_res_bits;
-  sendProvisionJSON(200, out);
+  sendJSON(200, out);
 
   // Re-evaluate the sleep mode with the SAME expression setup() uses, so an
   // always-on probe provisioned to an interval >= DEEP_SLEEP_MIN_MS starts
@@ -1585,21 +1489,16 @@ void runDisturbanceBurst() {
   unsigned long lastSample = 0;
 
   while (millis() < burstEnd) {
-    if (g_httpStarted) http.handleClient();
+    http.handleClient();
 
     if (WiFi.status() != WL_CONNECTED) {
       WiFi.begin();
       unsigned long t0 = millis();
       while (WiFi.status() != WL_CONNECTED && millis() - t0 < 4000UL) {
-        if (g_httpStarted) http.handleClient();
+        http.handleClient();
         delay(50);
       }
-      if (WiFi.status() == WL_CONNECTED) {
-        rtc_wifiFailStreak = 0;
-        clearColdFailOnConnect();
-        mdnsAdvertise();
-        startHttpIfRadio();
-      }
+      if (WiFi.status() == WL_CONNECTED) { rtc_wifiFailStreak = 0; mdnsAdvertise(); }
     }
     if (WiFi.status() == WL_CONNECTED) bufferFlush();
 
@@ -1641,14 +1540,10 @@ void enterDeepSleep(uint32_t durationMs) {
                 durationMs / 1000.0f, rtc_bootCount + 1);
   Serial.flush();
 
-  // Tear down only what this wake started: on a radio-off wake neither the
-  // server nor the network stack exists.
-  if (g_httpStarted) { http.stop(); g_httpStarted = false; }
-  if (WiFi.getMode() != WIFI_OFF) {
-    MDNS.end();
-    WiFi.disconnect(true);
-    delay(20);
-  }
+  http.stop();
+  MDNS.end();
+  WiFi.disconnect(true);
+  delay(20);
 
   // Checkpoint the pre-sleep instant to MILLISECOND precision so setup() can
   // restore system time on wake without an NTP round-trip. The old
@@ -1677,16 +1572,6 @@ void enterDeepSleep(uint32_t durationMs) {
 }
 
 // ============================================================================
-// A report was due (or an excursion transition) and did not get through. Make
-// the next attempt REPORT_RETRY_MS from now rather than on every following
-// sample wake: rtc_msSinceReport only resets on success, so before 2.9.6 a hub
-// that was down kept every sample wake a report wake, associating each time.
-void reportAttemptFailed() {
-  if (!watchArmed()) return;               // no sample wakes: nothing to throttle
-  uint32_t retry = REPORT_RETRY_MS < cfg_interval ? REPORT_RETRY_MS : cfg_interval;
-  rtc_msSinceReport = cfg_interval - retry;
-}
-
 void setup() {
   g_wakeStart = millis();
   ledInit();
@@ -1764,17 +1649,7 @@ void setup() {
   // NTP resync every NTP_RESYNC_INTERVAL wakes bounds it; through an outage it
   // does not, which is the case that matters, so it is written down here rather
   // than left as folklore.
-  //
-  // v2.9.6: ESP-IDF already carries the system clock through deep sleep on the
-  // RTC timer, bootloader time included, so when the clock reads valid on wake
-  // it is KEPT. Overwriting it with the reconstruction below is what lost the
-  // bootloader interval every wake. The reconstruction remains as the fallback
-  // for a wake where the clock did not survive. (Bench check: compare buffered
-  // stamps against a reference clock across a long sampling outage.)
-  if (fromDeepSleep && rtc_timeValid && clockLooksValid()) {
-    g_timeValid = true;
-    Serial.printf("[Time] Kept across sleep: %s\n", nowIso().c_str());
-  } else if (fromDeepSleep && rtc_timeValid && rtc_epochMsAtSleep > 0) {
+  if (fromDeepSleep && rtc_timeValid && rtc_epochMsAtSleep > 0) {
     int64_t nowMs = rtc_epochMsAtSleep + (int64_t)rtc_sleepMs + (int64_t)millis();
     struct timeval tv;
     tv.tv_sec  = (time_t)(nowMs / 1000);
@@ -1826,7 +1701,6 @@ void setup() {
                       millis() - t0, WiFi.localIP().toString().c_str());
         g_wasConnected = true;
         rtc_wifiFailStreak = 0;
-        clearColdFailOnConnect();
       } else {
         rtc_wifiFailStreak++;
         Serial.printf(" FAILED (streak %u) — reading will be buffered.\n", rtc_wifiFailStreak);
@@ -1836,7 +1710,6 @@ void setup() {
     // Cold boot (power-on / recharge). WiFiManager parameters are registered so
     // the setup portal — opened ONLY when there are no saved credentials —
     // carries the current values.
-    rtc_coldFailPending = (loadColdFail() > 0);   // RTC memory was just reset
     WiFi.mode(WIFI_STA);
     wm.setConfigPortalTimeout(PORTAL_TIMEOUT_S);
     wm.setHostname(SENSOR_NAME);
@@ -1968,20 +1841,13 @@ void setup() {
   http.on("/whoami",    HTTP_GET,     handleWhoAmI);
   http.on("/status",    HTTP_GET,     handleStatus);
   http.on("/provision", HTTP_POST,    handleProvision);
+  http.on("/provision", HTTP_OPTIONS, handleOptions);
   // NOTE: this must stay AFTER the WiFiManager config portal (autoConnect/
   // startConfigPortal above). During setup WiFiManager owns port 80 (its captive
   // portal) and port 53 (the DNS redirector that makes phones auto-pop the setup
   // page). Starting our own server here before the portal closes would clash on
   // port 80 and break the captive-portal auto-redirect.
-  //
-  // Only Content-Type is needed from request headers (/provision checks it);
-  // the server keeps none unless asked.
-  {
-    static const char* kHeaders[] = {"Content-Type"};
-    http.collectHeaders(kHeaders, 1);
-  }
-  http.on("/provision", HTTP_OPTIONS, handleProvisionOptions);
-  startHttpIfRadio();   // not on a radio-off wake: see startHttpIfRadio()
+  http.begin();
 
   // In deep-sleep mode take the reading on the very first loop() iteration.
   // Standard unsigned-arithmetic trick: (millis() - g_lastSend) will equal
@@ -2004,7 +1870,7 @@ bool webserverWindowDue() {
 
 // ============================================================================
 void loop() {
-  if (g_httpStarted) http.handleClient();
+  http.handleClient();
 
   unsigned long now       = millis();
   bool          connected = (WiFi.status() == WL_CONNECTED);
@@ -2037,7 +1903,6 @@ void loop() {
       Serial.print("[WiFi] Reconnected. IP: ");
       Serial.println(WiFi.localIP());
       g_wasConnected = true;
-      clearColdFailOnConnect();
       if (!g_timeValid) {
         // Fresh network — kick SNTP immediately and restart the retry backoff
         // (ntpService() above handles promotion + subsequent retries).
@@ -2152,8 +2017,6 @@ void loop() {
       while (WiFi.status() != WL_CONNECTED && millis() - t0 < WIFI_CONNECT_MS) delay(50);
       if (WiFi.status() == WL_CONNECTED) {
         rtc_wifiFailStreak = 0;
-        clearColdFailOnConnect();
-        startHttpIfRadio();
         Serial.printf("[Watch] Radio up in %lu ms to deliver the excursion.\n", millis() - t0);
       } else {
         rtc_wifiFailStreak++;
@@ -2180,13 +2043,11 @@ void loop() {
         Serial.println("[POST] Failed — buffering reading.");
         bufferAppend(ts, tC, tF);
         ledBlink(2, 80, 120);
-        reportAttemptFailed();
       }
     } else {
       // Offline: store to flash
       bufferAppend(ts, tC, tF);
       ledBlink(2, 80, 120);
-      if (doReport) reportAttemptFailed();
     }
 
     // ── Deep sleep ────────────────────────────────────────────────────────
@@ -2213,7 +2074,7 @@ void loop() {
         if (connected && webserverWindowDue()) {
           unsigned long windowEnd = millis() + WEBSERVER_WINDOW_MS;
           while (millis() < windowEnd) {
-            if (g_httpStarted) http.handleClient();
+            http.handleClient();
             delay(5);
           }
         }

@@ -97,7 +97,7 @@ interval. Persisted to NVS so it survives reboots.
 
 | Header | Required | Value |
 |--------|----------|-------|
-| `Content-Type` | yes | `application/json`. Enforced since firmware 2.9.6: anything else gets `415 {"ok":false,"error":"json required"}`, and `/provision` sends no CORS headers, so browsers can't call it cross-origin. |
+| `Content-Type` | yes | `application/json` |
 | `X-Provision-Secret` | no — **reserved** | Reserved header name for a future per-unit secret. **Not implemented in `proto = 1`:** the shipping firmware accepts `/provision` from any host on the LAN, which is what makes zero-touch auto-provisioning work. A probe MUST NOT reject a request for lacking this header. See §12. |
 
 **Request body**

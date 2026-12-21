@@ -137,55 +137,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an Events API envelope this sender does not build, is no longer called
   recognised; the note points at its email integration instead.
 
-### Firmware 2.9.6 (built from source, NOT yet bench-verified)
-
-From the December 2026 firmware review. **Do not ship or deploy this image until
-the bench checks below pass on real hardware.** Merging to `main` publishes it to the
-browser flasher (deploy-flasher.yml), so bench-test first.
-
-- **Radio-off wakes probably crashed.** Threshold-watch sample wakes and Wi-Fi backoff
-  wakes never start the network stack, but `setup()` still called `http.begin()`,
-  which opens a socket; in the ESP32 core that asserts in lwIP and resets the chip. The
-  web server now starts only once the radio is on, and deep-sleep teardown only stops
-  what was started.
-- **Hub down, router up: the probe associated on every sample.** The report clock only
-  reset on a successful post, so every sample wake became a report wake. A failed
-  attempt now retries after 5 minutes (`REPORT_RETRY_MS`, never more than the
-  interval).
-- **The cold-boot fail count was a lifetime count.** Only a cold boot's own
-  connection cleared it, so three slow-router power cuts months apart opened the setup
-  network. Any successful connection now clears it.
-- **Clock ran slow across sleeps.** The wake-time reconstruction overwrote the clock
-  the RTC timer had already carried through sleep, losing the bootloader time each wake.
-  A valid clock is now kept; the reconstruction is the fallback.
-- **Any web page could re-point a probe.** `/provision` parsed a text/plain body (no
-  CORS preflight) and replied with `Access-Control-Allow-Origin: *`. It now requires
-  `Content-Type: application/json` (415 otherwise) and sends no CORS headers. The status
-  page HTML-escapes `server_url`.
-- **Builds pinned** to what 2.9.5 shipped with: ESP32 core 3.3.12, WiFiManager 2.0.17,
-  ArduinoJson 6.21.6, OneWire 2.3.8, DallasTemperature 4.0.6 (flasher deploy, factory
-  script, README, QC checklist). **CI now compiles the firmware on every push.**
-- Not changed: "USB CDC On Boot". Turning it on moves serial output to the chip's
-  native USB, which the SuperMini needs for USB serial but which would take it OFF a
-  rev-2 board's UART header. Decide per board before changing the build.
-
-**Bench checks for 2.9.6** (on top of `docs/QC_CHECKLIST.md`), on one Portable unit:
-1. Arm the watch (limits set, report every 15 min, sample every 60 s). Over 30 minutes
-   the serial log shows `[Watch] Sample wake ... radio off` wakes with **no reset**
-   between them (no `rst:` / boot banner except the timer wake).
-2. Cross a limit (warm the probe in a hand): the excursion arrives at the hub within a
-   minute.
-3. Stop the hub, leave the router up: the probe associates about every 5 minutes,
-   not every minute (`[WiFi] Reconnecting` lines).
-4. Turn the router off for 3 wakes so Wi-Fi backoff kicks in: backoff wakes don't reset.
-5. Power-cycle with the router off once, then let it reconnect on a later wake; then
-   power-cycle with the router off twice more: the setup network does **not** open.
-6. Run 2 hours of 60 s sampling with the router off, then compare the newest buffered
-   stamp against a phone clock: within a few seconds.
-7. `curl -X POST -H 'Content-Type: text/plain' -d '{"server_url":"http://x"}' http://<probe>/provision`
-   returns 415, and the hub's normal provisioning still works (Devices page shows it
-   provisioned).
-
 ### Changed
 
 - The Windows installer's "start when I sign in" box is ticked by default.
