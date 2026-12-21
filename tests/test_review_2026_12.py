@@ -4,9 +4,7 @@ Each test reproduces a defect the review confirmed: data or alerts silently
 lost, or the device token sent somewhere it shouldn't go.
 """
 import datetime
-import os
 import sqlite3
-import sys
 import time
 
 import pytest
